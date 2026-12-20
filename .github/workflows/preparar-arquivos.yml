@@ -1,0 +1,40 @@
+name: Preparar arquivos do projeto
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'plataforma-partidaria-comunidade-v4-cloudflare.zip'
+      - '.github/workflows/preparar-arquivos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Extrair arquivos do projeto
+        shell: bash
+        run: |
+          mkdir -p /tmp/projeto
+          unzip -q plataforma-partidaria-comunidade-v4-cloudflare.zip -d /tmp/projeto
+          test -d /tmp/projeto/partidos-comunidade
+          cp -R /tmp/projeto/partidos-comunidade/. .
+
+      - name: Salvar arquivos organizados no GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public src migrations index.html package.json wrangler.toml setup-d1.sql README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Organiza arquivos do projeto para implantação"
+            git push
+          fi
