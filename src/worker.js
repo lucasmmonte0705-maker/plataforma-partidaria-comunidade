@@ -71,10 +71,10 @@ async function route(req,env){
   let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(g.sub).first();
   if(!u){const uid=id(), vc=code();await env.DB.prepare('INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin) VALUES(?,?,?,?,?,?,?,?,?)').bind(uid,g.sub,g.email,g.name||'Usuário', 'CE','',vc,'profile_incomplete',0).run();u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();}
   const ownerEmail=String(env.OWNER_EMAIL||'').trim().toLowerCase();const ownerSub=String(env.OWNER_GOOGLE_SUB||'').trim();if((ownerEmail&&ownerEmail===String(g.email).toLowerCase())||(ownerSub&&ownerSub===String(g.sub))){if(u.role!=='owner'){await env.DB.prepare("UPDATE users SET role='owner',is_admin=1 WHERE id=?").bind(u.id).run();u.role='owner';u.is_admin=1;}}
-  if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:!u.youtube_channel||!u.uf||u.status==='profile_incomplete'},{headers:{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`}});
+  if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:!u.youtube_channel||!u.uf||u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
  }
  if(path==='/api/auth/me'&&method==='GET'){const u=await currentUser(req,env);return json({user:u?safeUser(u):null});}
- if(path==='/api/auth/logout'&&method==='POST')return json({ok:true},{headers:{'set-cookie':'session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'}});
+ if(path==='/api/auth/logout'&&method==='POST')return json({ok:true},200,{'set-cookie':'session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'});
  if(path==='/api/profile'&&method==='POST'){
   const u=await currentUser(req,env);if(!u)return err('Faça login.',401);const b=await body(req);
   if(!b.name?.trim()||!UFS.has(b.uf)||!b.youtubeChannel?.trim())return err('Informe nome, UF e canal do YouTube.');
