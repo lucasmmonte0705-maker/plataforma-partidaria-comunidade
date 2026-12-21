@@ -167,7 +167,7 @@ async function route(req,env){
   if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
  }
  if(path==='/api/auth/me'&&method==='GET'){const u=await currentUser(req,env);return json({user:u?safeUser(u):null});}
- if(path==='/api/me/roles'&&method==='GET'){const {response,user}=await requireApproved(req,env);if(response)return response;if(!await tableExists(env,'profile_role_history'))return err('O histórico de cargos aguarda a atualização 0014 do banco.',503);const {results}=await env.DB.prepare('SELECT * FROM profile_role_history WHERE user_id=? ORDER BY started_at DESC').bind(user.id).all();return json({roles:results,canResignOwner:true'});}
+ if(path==='/api/me/roles'&&method==='GET'){const {response,user}=await requireApproved(req,env);if(response)return response;if(!await tableExists(env,'profile_role_history'))return err('O histórico de cargos aguarda a atualização 0014 do banco.',503);const {results}=await env.DB.prepare('SELECT * FROM profile_role_history WHERE user_id=? ORDER BY started_at DESC').bind(user.id).all();return json({roles:results,canResignOwner:true});}
  if(path==='/api/auth/logout'&&method==='POST')return json({ok:true},200,{'set-cookie':'session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'});
  if(path==='/api/profile'&&method==='POST'){
   const u=await currentUser(req,env);if(!u)return err('Faça login.',401);const b=await body(req);
