@@ -407,6 +407,10 @@ async function route(req,env){
  const mr=path.match(/^\/api\/admin\/memberships\/([^/]+)\/(approve|reject)$/);if(mr&&method==='POST'){
   const {response,user}=await requireAdmin(req,env);if(response)return response;const m=await env.DB.prepare("SELECT * FROM party_memberships WHERE id=? AND status='pending'").bind(mr[1]).first();if(!m)return err('Solicitação não encontrada.',404);if(mr[2]==='approve'){if(await waitUntil(env,m.user_id,m.party_id))return err('Este usuário ainda está no intervalo de 3 dias para trocar de partido.');const active=await env.DB.prepare("SELECT id FROM party_memberships WHERE user_id=? AND status='active'").bind(m.user_id).first();if(active)return err('Este usuário já possui filiação ativa.');await env.DB.prepare("UPDATE party_memberships SET status='active',decided_at=?,decided_by=? WHERE id=?").bind(now(),user.id,m.id).run();}else await env.DB.prepare("UPDATE party_memberships SET status='rejected',decided_at=?,decided_by=? WHERE id=?").bind(now(),user.id,m.id).run();await audit(env,user.id,'membership_'+mr[2],'membership',m.id);return json({ok:true});
  }
+ if(path==='/api/admin/staff-candidacies'&&method==='GET'){
+  const {response}=await requireAdmin(req,env);if(response)return response;
+  const {results}=await env.DB.prepare("SELECT c.id,c.status,u.display_name,e.title AS election_title FROM candidacies c JOIN users u ON u.id=c.user_id JOIN elections e ON e.id=c.election_id WHERE c.status IN ('pending','approved') AND u.role<>'owner' ORDER BY e.title,u.display_name LIMIT 500").all();return json({candidacies:results});
+ }
  if(path==='/api/admin/candidacies'&&method==='GET'){
   const {response}=await requireAdmin(req,env);if(response)return response;const {results}=await env.DB.prepare("SELECT c.*,e.title AS election_title,u.display_name,u.avatar_url,p.acronym,p.logo_url FROM candidacies c JOIN elections e ON e.id=c.election_id JOIN users u ON u.id=c.user_id LEFT JOIN parties p ON p.id=c.party_id WHERE c.status='pending' ORDER BY c.submitted_at").all();return json({candidacies:results});
  }
