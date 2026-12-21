@@ -17,3 +17,6 @@ migrations_dir = "migrations"
 APP_NAME = "Comunidade Política"
 SESSION_DAYS = "7"
 TURNSTILE_SITE_KEY = ""
+
+[triggers]
+crons = ["*/5 * * * *"]
