@@ -1,6 +1,7 @@
 name = "plataforma-partidaria-comunidade"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
+keep_vars = true
 
 [assets]
 directory = "./public"
@@ -16,7 +17,6 @@ migrations_dir = "migrations"
 [vars]
 APP_NAME = "Comunidade Política"
 SESSION_DAYS = "7"
-TURNSTILE_SITE_KEY = ""
 
 [triggers]
 crons = ["*/5 * * * *"]
