@@ -4,7 +4,7 @@ Aplicação web com interface inteira em um único arquivo `public/index.html` (
 
 ## O que já está incluído
 
-- Login Google (validação do ID token no servidor).
+- Login com usuário e senha (hash PBKDF2 no servidor, bloqueio após 5 erros). As instruções de Google neste README estão desatualizadas.
 - Cadastro com nome público, UF, partido inicial opcional, espectro opcional, imagem opcional e canal do YouTube.
 - Código individual de verificação para publicação no canal informado.
 - Aprovação/rejeição manual de perfis pelo administrador.

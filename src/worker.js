@@ -14,6 +14,11 @@ async function sign(value, secret){
  const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(value));
  return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+const hex = bytes => Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,'0')).join('');
+async function hashPassword(password,salt){
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+ return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:100000},key,256));
+}
 async function makeSession(user,env){
  const payload=btoa(unescape(encodeURIComponent(JSON.stringify({sub:user.id,email:user.email,exp:Date.now()+Number(env.SESSION_DAYS||7)*86400000})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
  return payload+'.'+await sign(payload,env.SESSION_SECRET);
@@ -43,7 +48,7 @@ async function seedOfficialParties(env, ownerId){
 async function route(req,env){
  const url=new URL(req.url), path=url.pathname, method=req.method;
  if(path==='/api/health')return json({ok:true,app:env.APP_NAME||'Comunidade Política'});
- if(path==='/api/config'&&method==='GET')return json({googleClientId:env.GOOGLE_CLIENT_ID||'',turnstileSiteKey:env.TURNSTILE_SITE_KEY||'',appName:env.APP_NAME||'Comunidade Política'});
+ if(path==='/api/config'&&method==='GET')return json({turnstileSiteKey:env.TURNSTILE_SITE_KEY||'',appName:env.APP_NAME||'Comunidade Política'});
  if(path==='/api/public/summary'&&method==='GET'){const [p,e,u]=await Promise.all([env.DB.prepare("SELECT COUNT(*) AS n FROM parties WHERE status='active'").first(),env.DB.prepare("SELECT COUNT(*) AS n FROM elections WHERE status NOT IN ('draft','cancelled')").first(),env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE status='approved'").first()]);return json({parties:p?.n||0,elections:e?.n||0,approvedUsers:u?.n||0});}
  if(path==='/api/public/users'&&method==='GET'){
   const q=(url.searchParams.get('q')||'').trim().slice(0,60);if(q.length<2)return json({users:[]});
@@ -63,15 +68,27 @@ async function route(req,env){
  if(path==='/api/public/parties'&&method==='GET'){const {results}=await env.DB.prepare("SELECT p.id,p.name,p.acronym,p.description,p.logo_url,p.color_hex,p.is_official,p.official_number,p.created_at,u.display_name AS president_name,(SELECT COUNT(*) FROM party_memberships m WHERE m.party_id=p.id AND m.status='active') AS member_count FROM parties p LEFT JOIN users u ON u.id=p.president_user_id WHERE p.status='active' ORDER BY p.name").all();return json({parties:results});}
  if(path==='/api/public/elections'&&method==='GET'){const {results}=await env.DB.prepare("SELECT e.id,e.title,e.description,e.election_type,e.party_id,e.starts_at,e.ends_at,e.candidacy_deadline,e.status,e.created_at,p.name AS party_name,p.acronym AS party_acronym FROM elections e LEFT JOIN parties p ON p.id=e.party_id WHERE e.status NOT IN ('draft','cancelled') ORDER BY e.starts_at DESC").all();return json({elections:results});}
  const publicResults=path.match(/^\/api\/public\/elections\/([^/]+)\/results$/);if(publicResults&&method==='GET'){const e=await env.DB.prepare("SELECT id,title,status,ends_at FROM elections WHERE id=? AND status NOT IN ('draft','cancelled')").bind(publicResults[1]).first();if(!e)return err('Eleição não encontrada.',404);if(e.status!=='closed'&&new Date(e.ends_at)>new Date())return err('Os resultados serão publicados após o encerramento da votação.',403);const {results}=await env.DB.prepare("SELECT c.id,c.statement,u.display_name,p.acronym,COUNT(v.id) AS votes FROM candidacies c JOIN users u ON u.id=c.user_id LEFT JOIN parties p ON p.id=c.party_id LEFT JOIN votes v ON v.candidacy_id=c.id AND v.election_id=c.election_id WHERE c.election_id=? AND c.status='approved' GROUP BY c.id ORDER BY votes DESC,u.display_name").bind(e.id).all();const total=results.reduce((n,x)=>n+Number(x.votes||0),0);return json({election:e,candidates:results.map(x=>({...x,percentage:total?Math.round(Number(x.votes)*10000/total)/100:0})),totalVotes:total});}
- if(path==='/api/auth/google'&&method==='POST'){
-  const b=await body(req); if(!await verifyTurnstile(b.turnstileToken,req.headers.get('CF-Connecting-IP'),env))return err('Verificação ant bot não concluída.',403);
-  if(!b.credential||!env.GOOGLE_CLIENT_ID)return err('Login Google ainda não configurado.',503);
-  const vr=await fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(b.credential));if(!vr.ok)return err('Token Google inválido.',401);const g=await vr.json();
-  if(g.aud!==env.GOOGLE_CLIENT_ID||g.email_verified!=='true')return err('Não foi possível validar a conta Google.',401);
-  let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(g.sub).first();
-  if(!u){const uid=id(), vc=code();await env.DB.prepare('INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin) VALUES(?,?,?,?,?,?,?,?,?)').bind(uid,g.sub,g.email,g.name||'Usuário', 'CE','',vc,'profile_incomplete',0).run();u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();}
-  const ownerEmail=String(env.OWNER_EMAIL||'').trim().toLowerCase();const ownerSub=String(env.OWNER_GOOGLE_SUB||'').trim();if((ownerEmail&&ownerEmail===String(g.email).toLowerCase())||(ownerSub&&ownerSub===String(g.sub))){if(u.role!=='owner'){await env.DB.prepare("UPDATE users SET role='owner',is_admin=1 WHERE id=?").bind(u.id).run();u.role='owner';u.is_admin=1;}}
-  if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:!u.youtube_channel||!u.uf||u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
+ if((path==='/api/auth/register'||path==='/api/auth/login')&&method==='POST'){
+  const b=await body(req);if(!env.SESSION_SECRET)return err('Login ainda não configurado.',503);
+  if(!await verifyTurnstile(b.turnstileToken,req.headers.get('CF-Connecting-IP'),env))return err('Verificação anti-robô não concluída.',403);
+  const username=String(b.username||'').trim().toLowerCase(), password=String(b.password||'');
+  if(!/^[a-z0-9._-]{3,30}$/.test(username))return err('O usuário deve ter de 3 a 30 caracteres: letras sem acento, números, ponto, hífen ou _.');
+  if(password.length<8||password.length>128)return err('A senha deve ter de 8 a 128 caracteres.');
+  const key='local:'+username;let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(key).first();
+  if(path==='/api/auth/register'){
+   if(u)return err('Esse nome de usuário já existe.',409);
+   const salt=hex(crypto.getRandomValues(new Uint8Array(16)));const uid=id();
+   try{await env.DB.prepare('INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin,password_hash,password_salt) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(uid,key,username,username,'CE','',code(),'profile_incomplete',0,await hashPassword(password,salt),salt).run();}catch{return err('Não foi possível criar a conta. Tente outro nome de usuário.',409);}
+   u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();
+  }else{
+   if(u&&u.locked_until>Date.now())return err('Muitas tentativas. Aguarde 15 minutos.',429);
+   if(!u||await hashPassword(password,u.password_salt)!==u.password_hash){
+    if(u){const n=(u.failed_logins||0)+1;await env.DB.prepare('UPDATE users SET failed_logins=?,locked_until=? WHERE id=?').bind(n>=5?0:n,n>=5?Date.now()+900000:0,u.id).run();}
+    return err('Usuário ou senha incorretos.',401);
+   }
+   await env.DB.prepare('UPDATE users SET failed_logins=0,locked_until=0 WHERE id=?').bind(u.id).run();
+  }
+  if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
  }
  if(path==='/api/auth/me'&&method==='GET'){const u=await currentUser(req,env);return json({user:u?safeUser(u):null});}
  if(path==='/api/auth/logout'&&method==='POST')return json({ok:true},200,{'set-cookie':'session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'});

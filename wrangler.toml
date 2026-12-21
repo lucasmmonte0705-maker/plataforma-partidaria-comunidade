@@ -1,4 +1,4 @@
-name = "plataforma-partidaria-comunitaria"
+name = "plataforma-partidaria-comunidade"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 
