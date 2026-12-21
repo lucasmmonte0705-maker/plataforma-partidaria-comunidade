@@ -1,0 +1,49 @@
+name: Aplicar atualizações do banco (0012 a 0014)
+on:
+  workflow_dispatch:
+    inputs:
+      confirmacao:
+        description: Digite exatamente APLICAR-BANCO-0012-0014 para confirmar
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: comunidade-atualizacoes-d1-0012-0014
+  cancel-in-progress: false
+jobs:
+  aplicar:
+    if: ${{ inputs.confirmacao == 'APLICAR-BANCO-0012-0014' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Conferir credenciais do Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Configure CLOUDFLARE_API_TOKEN (secret) e CLOUDFLARE_ACCOUNT_ID (variable) no GitHub."
+            exit 1
+          fi
+      - name: Aplicar migração 0012 — voto de legenda
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 d1 execute comunidade-db --remote --file=./migrations/0012_party_list_votes.sql --config=./wrangler.toml
+      - name: Aplicar migração 0013 — pedidos de partidos
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 d1 execute comunidade-db --remote --file=./migrations/0013_party_requests.sql --config=./wrangler.toml
+      - name: Aplicar migração 0014 — histórico de partidos e cargos
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 d1 execute comunidade-db --remote --file=./migrations/0014_party_and_role_history.sql --config=./wrangler.toml
