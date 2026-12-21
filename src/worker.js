@@ -77,6 +77,22 @@ async function ensureElectionHistory(env,election,rules,winners){
 }
 async function columnExists(env,table,column){const rows=await env.DB.prepare('PRAGMA table_info('+table+')').all();return (rows.results||[]).some(x=>x.name===column);}
 async function tableExists(env,name){const row=await env.DB.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();return !!row;}
+async function applyStaffMotion(env,motion,actor){
+ if(motion.motion_type==='impugn_candidacy'){
+  const c=await env.DB.prepare("SELECT id,status FROM candidacies WHERE id=?").bind(motion.candidacy_id).first();
+  if(!c)return {ok:false,message:'A candidatura não existe mais.'};
+  await env.DB.prepare("UPDATE candidacies SET status='rejected' WHERE id=?").bind(c.id).run();
+  await audit(env,actor,'staff_motion_candidacy_impugned','candidacy',c.id,{motionId:motion.id,reason:motion.reason});
+  return {ok:true,message:'Candidatura impugnada.'};
+ }
+ const target=await env.DB.prepare('SELECT id,role FROM users WHERE id=?').bind(motion.target_user_id).first();
+ if(!target||target.role==='owner')return {ok:false,message:'A conta não existe ou não pode ser excluída.'};
+ const tag=hex(crypto.getRandomValues(new Uint8Array(8))),salt=hex(crypto.getRandomValues(new Uint8Array(16))),randomPassword=hex(crypto.getRandomValues(new Uint8Array(32))),newHash=await hashPassword(randomPassword,salt);
+ await env.DB.batch([env.DB.prepare("UPDATE party_memberships SET status='ended',role='member' WHERE user_id=? AND status IN ('active','pending')").bind(target.id),env.DB.prepare('UPDATE parties SET president_user_id=NULL WHERE president_user_id=?').bind(target.id)]);
+ await env.DB.prepare("UPDATE users SET google_sub=?,email=?,display_name='Perfil excluído',uf='CE',ideology=NULL,avatar_url=NULL,youtube_channel='',verification_code='',status='rejected',is_admin=0,role='member',password_hash=?,password_salt=?,review_flag='normal',banned_until=NULL,ban_reason=NULL,pending_changes=NULL,rejection_reason='Conta excluída após votação administrativa',session_version=COALESCE(session_version,0)+1 WHERE id=?").bind('local:deleted-'+tag,'deleted-'+tag,code(),newHash,salt,target.id).run();
+ await audit(env,actor,'staff_motion_user_deleted','user',target.id,{motionId:motion.id,reason:motion.reason});
+ return {ok:true,message:'Conta desativada e dados pessoais removidos; registros históricos preservados.'};
+}
 async function route(req,env){
  const url=new URL(req.url), path=url.pathname, method=req.method;
  // Protege todas as operações que alteram dados contra requisições cross-site no navegador.
@@ -84,6 +100,83 @@ async function route(req,env){
   const origin=req.headers.get('origin');
   const fetchSite=req.headers.get('sec-fetch-site');
   if((origin&&origin!==url.origin)||fetchSite==='cross-site')return err('Origem da requisição não permitida.',403);
+ }
+ if(path==='/api/system/messages'&&method==='GET'){
+  const {response,user}=await requireApproved(req,env);if(response)return response;
+  if(!await tableExists(env,'system_messages'))return err('As mensagens oficiais aguardam a atualização 0020 do banco.',503);
+  const {results}=await env.DB.prepare('SELECT id,sender_role,sender_label,subject,content,message_type,metadata_json,created_at,read_at FROM system_messages WHERE recipient_user_id=? ORDER BY created_at DESC LIMIT 100').bind(user.id).all();
+  return json({messages:results,unread:results.filter(x=>!x.read_at).length});
+ }
+ const readOfficial=path.match(/^\/api\/system\/messages\/([^/]+)\/read$/);
+ if(readOfficial&&method==='POST'){
+  const {response,user}=await requireApproved(req,env);if(response)return response;
+  const r=await env.DB.prepare('UPDATE system_messages SET read_at=? WHERE id=? AND recipient_user_id=?').bind(now(),readOfficial[1],user.id).run();
+  if(!r.meta?.changes)return err('Mensagem não encontrada.',404);return json({ok:true});
+ }
+ if(path==='/api/admin/system-messages'&&method==='POST'){
+  const {response,user}=await requireApproved(req,env);if(response)return response;
+  const role=user.role||'member';const permission=role==='moderator'&&await env.DB.prepare('SELECT enabled FROM staff_message_permissions WHERE user_id=?').bind(user.id).first();
+  if(!['owner','admin'].includes(role)&&!(role==='moderator'&&Number(permission?.enabled)===1))return err('Você não tem autorização para enviar comunicados oficiais.',403);
+  if(!await tableExists(env,'system_messages'))return err('As mensagens oficiais aguardam a atualização 0020 do banco.',503);
+  const b=await body(req),subject=String(b.subject||'').trim().slice(0,140),content=String(b.content||'').trim().slice(0,5000),audience=['all','admins'].includes(b.audience)?b.audience:'all';
+  if(subject.length<2||content.length<2)return err('Informe assunto e conteúdo.');
+  if(role==='moderator'&&audience!=='all')return err('Moderadores autorizados podem enviar comunicados gerais.');
+  const recipients=audience==='admins'?await env.DB.prepare("SELECT id FROM users WHERE role IN ('owner','admin') AND status='approved'").all():await env.DB.prepare("SELECT id FROM users WHERE status='approved' OR role='owner'").all();
+  const senderLabel=role==='owner'?'Proprietário':role==='admin'?'Administrador':'Moderador';
+  const batch=(recipients.results||[]).map(r=>env.DB.prepare('INSERT INTO system_messages(id,recipient_user_id,sender_user_id,sender_role,sender_label,subject,content,message_type) VALUES(?,?,?,?,?,?,?,?)').bind(id(),r.id,user.id,role,senderLabel,subject,content,'announcement'));
+  if(batch.length)await env.DB.batch(batch);await audit(env,user.id,'official_message_sent','system_message',null,{audience,count:batch.length,subject});
+  return json({ok:true,sent:batch.length,message:'Comunicado oficial enviado para '+batch.length+' destinatário(s).'},201);
+ }
+ if(path==='/api/admin/staff-message-permissions'&&method==='GET'){
+  const {response}=await requireOwner(req,env);if(response)return response;
+  const {results}=await env.DB.prepare("SELECT u.id,u.display_name,COALESCE(p.enabled,0) AS enabled FROM users u LEFT JOIN staff_message_permissions p ON p.user_id=u.id WHERE u.role='moderator' ORDER BY u.display_name").all();return json({moderators:results});
+ }
+ const staffMessagePermission=path.match(/^\/api\/admin\/staff-message-permissions\/([^/]+)$/);
+ if(staffMessagePermission&&method==='POST'){
+  const {response,user}=await requireOwner(req,env);if(response)return response;const b=await body(req),target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='moderator'").bind(staffMessagePermission[1]).first();if(!target)return err('Moderador não encontrado.',404);
+  await env.DB.prepare('INSERT INTO staff_message_permissions(user_id,enabled,granted_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,granted_by=excluded.granted_by,updated_at=excluded.updated_at').bind(target.id,b.enabled===true?1:0,user.id,now()).run();
+  await audit(env,user.id,'moderator_official_message_permission_changed','user',target.id,{enabled:b.enabled===true});return json({ok:true});
+ }
+ if(path==='/api/staff/motions'&&method==='GET'){
+  const {response,user}=await requireApproved(req,env);if(response)return response;
+  if(!['owner','admin','moderator'].includes(user.role||''))return err('Acesso restrito à equipe.',403);
+  if(!await tableExists(env,'staff_motions'))return err('As votações aguardam a atualização 0020 do banco.',503);
+  const {results}=await env.DB.prepare("SELECT m.*,u.display_name AS creator_name,t.display_name AS target_name,c.user_id AS candidacy_user_id,cu.display_name AS candidate_name,e.title AS election_title,(SELECT COUNT(*) FROM staff_motion_voters v WHERE v.motion_id=m.id AND v.vote='yes') AS yes_count,(SELECT COUNT(*) FROM staff_motion_voters v WHERE v.motion_id=m.id AND v.vote='no') AS no_count,(SELECT COALESCE(SUM(v.weight),0) FROM staff_motion_voters v WHERE v.motion_id=m.id) AS total_weight,(SELECT COALESCE(SUM(v.weight),0) FROM staff_motion_voters v WHERE v.motion_id=m.id AND v.vote='yes') AS yes_weight,(SELECT COUNT(*) FROM staff_motion_voters v WHERE v.motion_id=m.id AND v.voter_role='admin') AS admin_count,(SELECT COUNT(*) FROM staff_motion_voters v WHERE v.motion_id=m.id AND v.voter_role='admin' AND v.vote='yes') AS admin_yes_count FROM staff_motions m JOIN users u ON u.id=m.created_by LEFT JOIN users t ON t.id=m.target_user_id LEFT JOIN candidacies c ON c.id=m.candidacy_id LEFT JOIN users cu ON cu.id=c.user_id LEFT JOIN elections e ON e.id=m.election_id ORDER BY m.created_at DESC LIMIT 100").all();
+  const myVotes=await env.DB.prepare('SELECT motion_id,vote,weight FROM staff_motion_voters WHERE voter_user_id=?').bind(user.id).all();return json({motions:results,myVotes:myVotes.results,threshold:0.51});
+ }
+ if(path==='/api/staff/motions'&&method==='POST'){
+  const {response,user}=await requireAdmin(req,env);if(response)return response;
+  if(!await tableExists(env,'staff_motions'))return err('As votações aguardam a atualização 0020 do banco.',503);
+  const b=await body(req),type=['delete_user','impugn_candidacy'].includes(b.type)?b.type:null,reason=String(b.reason||'').trim().slice(0,1500);if(!type||reason.length<5)return err('Informe o tipo da proposta e um motivo de pelo menos 5 caracteres.');
+  let targetUser=null,candidacyId=null,electionId=null;
+  if(type==='delete_user'){targetUser=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(String(b.targetUserId||'')).first();if(!targetUser||targetUser.role==='owner'||targetUser.id===user.id)return err('Conta-alvo inválida ou protegida.',400);}
+  else{const c=await env.DB.prepare("SELECT c.id,c.user_id,c.election_id,c.status,u.role FROM candidacies c JOIN users u ON u.id=c.user_id WHERE c.id=?").bind(String(b.candidacyId||'')).first();if(!c||!['pending','approved'].includes(c.status)||c.role==='owner')return err('Candidatura inválida ou protegida.',400);candidacyId=c.id;targetUser=c.user_id;electionId=c.election_id;}
+  const voters=await env.DB.prepare("SELECT id,role FROM users WHERE role IN ('admin','moderator') AND status='approved' AND (banned_until IS NULL OR banned_until='permanent' OR julianday(banned_until)<=julianday('now'))").all();
+  const eligible=(voters.results||[]).filter(v=>v.role==='admin'||v.role==='moderator');if(!eligible.some(v=>v.id===user.id))return err('Somente membros elegíveis da equipe podem iniciar uma votação.',403);
+  if(!eligible.some(v=>v.role==='admin'))return err('Não há administradores elegíveis para validar esta votação.',409);
+  const motionId=id(),deadline=new Date(Date.now()+7*86400000).toISOString();
+  await env.DB.prepare('INSERT INTO staff_motions(id,motion_type,target_user_id,candidacy_id,election_id,reason,created_by,deadline) VALUES(?,?,?,?,?,?,?,?)').bind(motionId,type,targetUser.id,candidacyId,electionId,reason,user.id,deadline).run();
+  await env.DB.batch(eligible.map(v=>env.DB.prepare('INSERT INTO staff_motion_voters(id,motion_id,voter_user_id,voter_role,weight) VALUES(?,?,?,?,?)').bind(id(),motionId,v.id,v.role,v.role==='admin'?1:0.3)));
+  const notice=eligible.map(v=>env.DB.prepare("INSERT INTO system_messages(id,recipient_user_id,sender_user_id,sender_role,sender_label,subject,content,message_type,metadata_json) VALUES(?,?,?,'system','Sistema',?,?,?,'staff_vote',?)").bind(id(),v.id,user.id,'Nova votação administrativa',type==='delete_user'?'Proposta de exclusão de conta. Motivo: '+reason:'Proposta de impugnação de candidatura. Motivo: '+reason,'staff_vote',JSON.stringify({motionId})));
+  await env.DB.batch(notice);await audit(env,user.id,'staff_motion_created','staff_motion',motionId,{type,targetUserId:targetUser.id,deadline});return json({ok:true,id:motionId,deadline,message:'Votação aberta para a equipe.'},201);
+ }
+ const castMotion=path.match(/^\/api\/staff\/motions\/([^/]+)\/vote$/);
+ if(castMotion&&method==='POST'){
+  const {response,user}=await requireApproved(req,env);if(response)return response;if(!['admin','moderator'].includes(user.role||''))return err('Apenas administradores e moderadores podem votar.',403);
+  const b=await body(req),vote=['yes','no'].includes(b.vote)?b.vote:null;if(!vote)return err('Voto inválido.');
+  const motion=await env.DB.prepare("SELECT * FROM staff_motions WHERE id=? AND status='open'").bind(castMotion[1]).first();if(!motion)return err('Votação não está aberta.',409);
+  if(Date.parse(motion.deadline)<=Date.now()){await env.DB.prepare("UPDATE staff_motions SET status='rejected',decided_at=?,result_json=? WHERE id=?").bind(now(),JSON.stringify({reason:'Prazo encerrado'}),motion.id).run();return err('O prazo desta votação terminou.',409);}
+  const voter=await env.DB.prepare('SELECT id FROM staff_motion_voters WHERE motion_id=? AND voter_user_id=?').bind(motion.id,user.id).first();if(!voter)return err('Você não faz parte do eleitorado registrado desta votação.',403);
+  await env.DB.prepare('UPDATE staff_motion_voters SET vote=?,voted_at=? WHERE motion_id=? AND voter_user_id=?').bind(vote,now(),motion.id,user.id).run();
+  const tally=await env.DB.prepare("SELECT COALESCE(SUM(weight),0) AS total_weight,COALESCE(SUM(CASE WHEN vote='yes' THEN weight ELSE 0 END),0) AS yes_weight,COUNT(CASE WHEN voter_role='admin' THEN 1 END) AS admin_count,COUNT(CASE WHEN voter_role='admin' AND vote='yes' THEN 1 END) AS admin_yes_count FROM staff_motion_voters WHERE motion_id=?").bind(motion.id).first();
+  if(Number(tally.yes_weight)>=Number(tally.total_weight)*0.51){if(Number(tally.admin_yes_count)===Number(tally.admin_count)){const result=await applyStaffMotion(env,motion,user.id);await env.DB.prepare("UPDATE staff_motions SET status=?,decided_at=?,result_json=? WHERE id=?").bind(result.ok?'approved':'rejected',now(),JSON.stringify(result),motion.id).run();}else await env.DB.prepare("UPDATE staff_motions SET status='awaiting_owner',result_json=? WHERE id=?").bind(JSON.stringify({yesWeight:tally.yes_weight,totalWeight:tally.total_weight}),motion.id).run();}
+  await audit(env,user.id,'staff_motion_vote_cast','staff_motion',motion.id,{vote,yesWeight:tally.yes_weight,totalWeight:tally.total_weight});return json({ok:true,yesWeight:tally.yes_weight,totalWeight:tally.total_weight,status:(await env.DB.prepare('SELECT status FROM staff_motions WHERE id=?').bind(motion.id).first()).status});
+ }
+ const ownerMotion=path.match(/^\/api\/owner\/staff\/motions\/([^/]+)\/(approve|veto)$/);
+ if(ownerMotion&&method==='POST'){
+  const {response,user}=await requireOwner(req,env);if(response)return response;const motion=await env.DB.prepare("SELECT * FROM staff_motions WHERE id=? AND status='awaiting_owner'").bind(ownerMotion[1]).first();if(!motion)return err('A votação não aguarda decisão do proprietário.',409);
+  if(ownerMotion[2]==='veto'){await env.DB.prepare("UPDATE staff_motions SET status='vetoed',decided_at=?,result_json=? WHERE id=?").bind(now(),JSON.stringify({vetoedBy:user.id}),motion.id).run();await audit(env,user.id,'staff_motion_vetoed','staff_motion',motion.id);return json({ok:true,message:'Votação vetada pelo proprietário.'});}
+  const result=await applyStaffMotion(env,motion,user.id);await env.DB.prepare("UPDATE staff_motions SET status=?,decided_at=?,result_json=? WHERE id=?").bind(result.ok?'approved':'rejected',now(),JSON.stringify(result),motion.id).run();await audit(env,user.id,'staff_motion_owner_approved','staff_motion',motion.id,result);return json(result);
  }
  if(path==='/api/health'){try{await env.DB.prepare('SELECT 1 AS ok').first();return json({ok:true,database:true,app:env.APP_NAME||'Comunidade Política'});}catch(error){console.error('health database check failed',error?.stack||error);return json({ok:false,database:false,app:env.APP_NAME||'Comunidade Política'},503);}}
  if(path==='/api/admin/diagnostics'&&method==='GET'){const {response}=await requireAdmin(req,env);if(response)return response;const required={users:['role','review_flag','banned_until','password_hash','last_seen_at'],parties:['is_official','official_number','color_hex'],elections:['show_on_home','member_created','results_at','reveal_minutes'],polls:['title','starts_at','ends_at','status'],posts:['pinned'],anonymous_votes:['id','election_id'],party_messages:['id','party_id','message_type','metadata_json'],party_decisions:['id','party_id','election_id','proposal_type','candidate_id','created_by','status','created_at'],party_decision_votes:['id','decision_id','user_id','vote'],coalitions:['id','election_id','name','created_by','candidate_user_id','candidate_party_id','vice_user_id','vice_party_id','vice_accepted_at','vice_party_accepted_at','status'],coalition_parties:['id','coalition_id','party_id','status','invited_by','decided_by','decided_at'],coalition_messages:['id','coalition_id','user_id','content','created_at'],election_party_positions:['id','election_id'],opinion_poll_candidates:['id','poll_id','user_id'],opinion_poll_votes:['id','poll_id','user_id'],poll_requests:['id','user_id','election_id'],candidacy_supports:['id','candidacy_id','user_id'],community_polls:['id','question','options_json','created_by','ends_at'],community_poll_votes:['id','poll_id','user_id','option_index'],election_ballots:['id','election_id','voter_user_id','voter_uf'],election_ballot_choices:['id','ballot_id','candidacy_id'],election_ballot_party_choices:['id','ballot_id','party_id'],party_requests:['id','user_id','name','acronym','status','created_party_id'],profile_role_history:['id','user_id','role_title','role_type','is_minor','started_at','ended_at'],party_election_wins:['id','election_id','party_id','user_id'],parties:['is_official','official_number','color_hex','dissolved_at','dissolution_reason','automatic_origin'],elections:['show_on_home','member_created','results_at','reveal_minutes','is_main_for_party_history','role_title','role_type','role_minor','role_limit']};const missing=[];for(const [table,columns] of Object.entries(required)){try{const rows=await env.DB.prepare('PRAGMA table_info('+table+')').all();const found=new Set((rows.results||[]).map(x=>x.name));if(!found.size){missing.push(table+' (tabela ausente)');continue;}for(const column of columns)if(!found.has(column))missing.push(table+'.'+column);}catch{missing.push(table+' (não foi possível consultar)');}}return json({ok:missing.length===0,missing,checkedAt:now()});}
