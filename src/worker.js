@@ -59,7 +59,7 @@ async function partyHistory(env,userId){const {results}=await env.DB.prepare('SE
 
 async function ensureElectionHistory(env,election,rules,winners){
  if(!winners?.length)return;
- for(const c of winners){
+ if(election.election_type==='general')for(const c of winners){
   if(c.party_id)await env.DB.prepare("INSERT OR IGNORE INTO party_election_wins(id,election_id,party_id,candidacy_id,user_id) VALUES(?,?,?,?,?)").bind(id(),election.id,c.party_id,c.id,c.user_id).run();
  }
  if(!rules.roleTitle||!['roleplay','moderation'].includes(rules.roleType))return;
