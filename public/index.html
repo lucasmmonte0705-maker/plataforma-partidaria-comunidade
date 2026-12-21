@@ -46,9 +46,190 @@ dialog{border:1px solid #e1e8f0;border-radius:18px;box-shadow:0 26px 90px rgba(1
 .profile-directory-card .profile-directory-main>.avatar img,
 .profile-public-head>.avatar img{position:absolute;inset:0;display:block;width:100%;height:100%;min-width:0;max-width:100%;min-height:0;max-height:100%;object-fit:cover;object-position:center;border:0;border-radius:50%;margin:0;padding:0}
 .profile-directory-card .profile-directory-main>div:last-child{min-width:0;overflow-wrap:anywhere}
+
+/* Sistema visual unificado: alinhamento, leitura e navegação */
+:root{
+ --ink:#1b2d43;--muted:#6e7e92;--line:#e3eaf2;--paper:#f4f7fb;
+ --blue:#315f91;--navy:#112840;--teal:#397d78;--shadow:0 10px 30px rgba(20,42,68,.055);
+ --radius:15px;--focus:0 0 0 3px rgba(65,119,171,.14)
+}
+html{scroll-behavior:smooth}
+body{font-size:14px;line-height:1.55;letter-spacing:.005em}
+button,input,select,textarea{font-family:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-shadow:var(--focus)}
+p{line-height:1.65}
+h1,h2,h3,h4{line-height:1.25;overflow-wrap:anywhere}
+small{line-height:1.5}
+.sidebar{width:260px;padding:25px 15px 18px}
+.main{margin-left:260px}
+.brand{padding:0 7px}
+.nav-label{margin:32px 11px 12px}
+.sidebar nav{gap:4px}
+.nav-group-label{padding:14px 12px 5px;color:#8298ae;font-size:9px;font-weight:800;letter-spacing:1.25px}
+.nav-item{width:100%;min-height:42px;gap:11px;padding:10px 12px;white-space:normal;line-height:1.3}
+.nav-item>span:last-child{min-width:0}
+.nav-symbol{width:20px;flex:0 0 20px;text-align:center;font-size:15px;opacity:.9}
+.nav-item.active{transform:none}
+.nav-item:hover{transform:translateX(2px)}
+.topbar{padding-inline:clamp(22px,4vw,58px)}
+.top-title{line-height:1.2}
+.top-actions{flex-wrap:wrap;justify-content:flex-end}
+.content{max-width:1500px;padding:34px clamp(22px,4vw,58px) 72px}
+.section-head{gap:18px;align-items:flex-start;margin:30px 0 18px}
+.section-head>div{min-width:0;flex:1}
+.section-head h2{margin:3px 0 7px;line-height:1.2}
+.section-head h3{margin:0 0 5px}
+.section-head p{margin:0;max-width:760px;color:#718196;font-size:12px;line-height:1.65}
+.section-head>.btn,.section-head>.row-actions{flex:0 0 auto;align-self:center}
+.eyebrow{line-height:1.4}
+.muted,.muted-small{color:#718196}
+.muted-small{font-size:11px;line-height:1.55}
+.stat-grid,.info-grid,.card-grid{align-items:stretch}
+.stat-card,.panel,.party-card,.election-card,.composer,.feed-card,.chat-panel,.profile-card,.form-panel,.request-card,.party-library-card{min-width:0}
+.panel{padding:21px}
+.panel h3{line-height:1.3;margin-top:0}
+.panel p:last-child{margin-bottom:0}
+.stat-card{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.stat-card span,.stat-card small{line-height:1.45}
+.stat-card strong{line-height:1.15;margin:2px 0}
+.party-card,.election-card{display:flex;flex-direction:column;align-items:stretch;gap:10px}
+.party-card>p,.election-card>p{line-height:1.6;overflow-wrap:anywhere}
+.party-card .btn,.election-card .btn{align-self:flex-start}
+.party-meta{display:flex;align-items:center}
+.pill{line-height:1.35;white-space:normal;max-width:100%}
+.row-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.text-btn{line-height:1.45}
+.empty-state{line-height:1.65;text-align:center}
+.request-card{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;min-width:0}
+.request-card>div:first-child{min-width:0;flex:1}
+.request-card h3{line-height:1.35;overflow-wrap:anywhere}
+.request-card p{line-height:1.6;overflow-wrap:anywhere}
+.request-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}
+.request-actions .btn{white-space:normal}
+.stack{display:grid;gap:12px;min-width:0}
+.comment{line-height:1.6;overflow-wrap:anywhere}
+.form-grid{align-items:start;gap:17px 20px}
+.field{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0;font-size:12px;font-weight:700;color:#344a63;line-height:1.4}
+.field input,.field select,.field textarea{width:100%;min-width:0;min-height:42px}
+.field small{display:block;color:#7b8a9d;font-size:10px;font-weight:400;line-height:1.55}
+.field.full{grid-column:1/-1}
+label{line-height:1.45}
+input,select,textarea{max-width:100%;min-width:0}
+textarea{line-height:1.55;resize:vertical}
+input[type=checkbox],input[type=radio]{accent-color:#315f91}
+.form-message,.form-error{line-height:1.55;overflow-wrap:anywhere}
+.verification-box{line-height:1.65}
+.verification-box p{margin:8px 0 0}
+.admin-tabs{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:10px;margin:0 0 18px;background:#edf2f7;border:1px solid #e2e9f1;border-radius:13px}
+.admin-tabs .tab{min-height:38px;line-height:1.3;white-space:normal}
+.admin-tabs .tab.active{box-shadow:0 2px 8px rgba(25,54,83,.08)}
+.admin-intro{padding:17px 19px;border:1px solid #dce7f1;border-radius:13px;background:linear-gradient(120deg,#f7fafc,#edf4f9);margin-bottom:14px}
+.admin-intro h3{margin:0 0 5px;line-height:1.3}
+.admin-intro p{margin:0;color:#6d7f93;line-height:1.6}
+table{width:100%;border-collapse:separate;border-spacing:0}
+th,td{padding:11px 13px;text-align:left;vertical-align:middle;line-height:1.5;border-bottom:1px solid #e9eef4}
+th{font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:#718196;background:#f7f9fc;font-weight:800}
+td{font-size:12px;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+.table-wrap,.table-responsive{max-width:100%;overflow-x:auto;border:1px solid #e6ecf2;border-radius:12px}
+.result-box,.result-summary{line-height:1.6}
+.result-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.result-row>div{min-width:0}
+.result-row strong{display:block;line-height:1.4}
+.bar{width:100%}
+.notice{border:1px solid #dfe8f1;border-radius:12px;background:#f7fafc;padding:14px 16px;line-height:1.6}
+.notice p{margin:5px 0}
+.profile-layout,.social-layout,.chat-layout{align-items:start}
+.profile-card,.form-panel{align-self:start}
+.profile-card{text-align:left}
+.profile-card>.avatar-large{margin-inline:auto}
+.profile-card>h3,.profile-card>#profileState,.profile-card>#profileEmail,.profile-card>#profileLogin{text-align:center}
+.profile-card>#profileLogin{display:block;margin:12px auto}
+.profile-card #myParties,.profile-card>section{text-align:left}
+.profile-public,.profile-public p,.profile-public .comment{text-align:left;line-height:1.6}
+.profile-public-head{align-items:center;min-width:0}
+.profile-public-head>div:last-child{min-width:0;overflow-wrap:anywhere}
+.feed-card,.composer,.chat-panel{padding:18px}
+.feed-content{line-height:1.7;overflow-wrap:anywhere}
+.feed-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chat-layout{gap:15px}
+.chat-panel{min-width:0}
+.chat-window{display:flex;flex-direction:column;min-height:420px}
+.chat-messages{min-width:0;overflow-wrap:anywhere}
+.bubble{max-width:min(82%,680px);line-height:1.6;overflow-wrap:anywhere}
+.chat-compose{gap:9px;align-items:center}
+.chat-compose input{flex:1;min-width:0}
+.party-workspace{min-width:0}
+.party-space-head{gap:16px;align-items:center}
+.party-space-head p{line-height:1.6}
+.discord-layout{min-width:0}
+.discord-sidebar,.discord-main,.discord-messages{min-width:0}
+.discord-channel{line-height:1.35}
+.discord-channel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.discord-message{min-width:0}
+.discord-message-body p{line-height:1.6;overflow-wrap:anywhere}
+.discord-message-body small{line-height:1.4}
+.discord-compose textarea{width:100%;min-width:0}
+.poll-calendar-item{min-width:0}
+.poll-calendar-item h3,.poll-calendar-item p{line-height:1.5;overflow-wrap:anywhere}
+.modal-head{gap:14px;align-items:center}
+.modal-head>div{min-width:0}
+.modal-head h2{line-height:1.25;overflow-wrap:anywhere}
+.modal-body{line-height:1.6}
+.modal-body label{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0;font-size:12px;font-weight:700;color:#344a63}
+.modal-body input:not([type=checkbox]),.modal-body select,.modal-body textarea{width:100%;min-width:0}
+.modal-body input[type=checkbox],.modal-body input[type=radio]{width:auto}
+.modal-actions{display:flex;justify-content:flex-end;align-items:center;gap:9px;flex-wrap:wrap}
+.btn{min-height:38px;line-height:1.25;white-space:normal}
+.btn-small{min-height:32px}
+.btn:disabled{opacity:.55;cursor:not-allowed;transform:none}
+.toast{max-width:min(440px,calc(100vw - 30px));line-height:1.5}
+#publicProfileList,#partyList,#electionList,#historyList,#feedList,#adminContent{min-width:0}
+#publicProfileSearch,#userSearch{width:100%;min-height:42px}
+@media(max-width:1000px){
+ .sidebar{width:100%;position:relative;height:auto;inset:auto;padding:14px 18px}
+ .sidebar nav{display:flex;align-items:center;overflow-x:auto;gap:5px;padding-bottom:3px}
+ .nav-group-label{display:none}
+ .nav-label{display:none}
+ .nav-item{width:auto;flex:0 0 auto;white-space:nowrap;min-height:38px}
+ .main{margin-left:0}
+ .sidebar-bottom{display:none}
+ .brand{padding:0 4px}
+ .content{padding-top:26px}
+}
+@media(max-width:700px){
+ .topbar{height:auto;min-height:66px;padding:12px 15px;gap:12px}
+ .top-title{font-size:16px}
+ .top-actions{gap:6px}
+ .content{padding:21px 14px 46px}
+ .section-head{flex-direction:column;align-items:stretch;gap:12px;margin:25px 0 15px}
+ .section-head>.btn,.section-head>.row-actions{align-self:stretch}
+ .section-head>.row-actions{justify-content:flex-start}
+ .section-head>.btn{width:100%}
+ .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stat-card{min-width:0}
+ .stat-card strong{font-size:23px}
+ .card-grid{grid-template-columns:1fr}
+ .panel,.profile-card,.form-panel{padding:16px}
+ .request-card{flex-direction:column;gap:12px}
+ .request-actions{justify-content:flex-start;width:100%}
+ .request-actions .btn{flex:1 1 auto}
+ .form-grid{grid-template-columns:1fr}
+ .field.full{grid-column:auto}
+ .admin-tabs{padding:7px;gap:5px}
+ .admin-tabs .tab{flex:1 1 auto;padding:9px 10px}
+ .result-row{align-items:flex-start;flex-direction:column}
+ .chat-layout{grid-template-columns:1fr}
+ .chat-window{min-height:360px}
+ .bubble{max-width:92%}
+ .profile-directory-card{align-items:flex-start;flex-direction:column}
+ .profile-directory-card>.btn{align-self:flex-start}
+ .modal-actions .btn{flex:1}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 </style><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script></head>
 <!-- Interface em arquivo único. A API continua no servidor Cloudflare Worker; este HTML não contém segredos nem substitui o backend. -->
-<body><div class="shell"><aside class="sidebar"><a class="brand" href="#inicio"><span class="brand-mark">C</span><span>COMUNIDADE<small>POLÍTICA</small></span></a><div class="nav-label">PLATAFORMA</div><nav id="nav"><button class="nav-item active" data-page="inicio">⌂ <span>Início</span></button><button class="nav-item" data-page="partidos">▤ <span>Partidos</span></button><button class="nav-item" data-page="perfis">◉ <span>Perfis</span></button><button class="nav-item" data-page="espaco-partido">▣ <span>Espaço do partido</span></button><button class="nav-item" data-page="eleicoes">▣ <span>Eleições</span></button><button class="nav-item" data-page="historico">◷ <span>Histórico</span></button><button class="nav-item" data-page="comunidade">✦ <span>Comunidade</span></button><button class="nav-item approved-only" data-page="mensagens">✉ <span>Mensagens</span></button><button class="nav-item" data-page="perfil">◉ <span>Meu perfil</span></button><button class="nav-item admin-only hidden" data-page="admin">⚙ <span>Administração</span></button></nav><div class="sidebar-bottom"><div class="server-status"><i></i><span>Servidor conectado</span></div><div class="user-mini" id="userMini"><div class="avatar">?</div><div><b>Visitante</b><small>Não autenticado</small></div></div></div></aside>
+<body><div class="shell"><aside class="sidebar"><a class="brand" href="#inicio"><span class="brand-mark">C</span><span>COMUNIDADE<small>POLÍTICA</small></span></a><div class="nav-label">NAVEGAÇÃO</div><nav id="nav"><div class="nav-group-label">VISÃO GERAL</div><button class="nav-item active" data-page="inicio"><span class="nav-symbol">⌂</span><span>Início</span></button><button class="nav-item" data-page="partidos"><span class="nav-symbol">▤</span><span>Partidos</span></button><button class="nav-item" data-page="perfis"><span class="nav-symbol">◉</span><span>Perfis públicos</span></button><div class="nav-group-label">POLÍTICA E PARTICIPAÇÃO</div><button class="nav-item" data-page="espaco-partido"><span class="nav-symbol">▣</span><span>Espaço do partido</span></button><button class="nav-item" data-page="eleicoes"><span class="nav-symbol">▣</span><span>Eleições</span></button><button class="nav-item" data-page="historico"><span class="nav-symbol">◷</span><span>Histórico eleitoral</span></button><div class="nav-group-label">COMUNIDADE</div><button class="nav-item" data-page="comunidade"><span class="nav-symbol">✦</span><span>Publicações</span></button><button class="nav-item approved-only" data-page="mensagens"><span class="nav-symbol">✉</span><span>Mensagens</span></button><div class="nav-group-label">CONTA</div><button class="nav-item" data-page="perfil"><span class="nav-symbol">◉</span><span>Meu perfil</span></button><button class="nav-item admin-only hidden" data-page="admin"><span class="nav-symbol">⚙</span><span>Administração</span></button></nav><div class="sidebar-bottom"><div class="server-status"><i></i><span>Servidor conectado</span></div><div class="user-mini" id="userMini"><div class="avatar">?</div><div><b>Visitante</b><small>Não autenticado</small></div></div></div></aside>
 <main class="main"><header class="topbar"><div><div class="eyebrow">ESPAÇO COMUNITÁRIO</div><div class="top-title" id="pageTitle">Visão geral</div></div><div class="top-actions"><span class="pill" id="accountStatus">Visitante</span><button class="btn btn-outline btn-small" id="loginBtn">Entrar</button><button class="btn btn-outline btn-small hidden" id="logoutBtn">Sair</button></div></header>
 <section class="content" id="page-inicio"><div class="welcome"><div><div class="eyebrow light">ORGANIZAÇÃO • PARTICIPAÇÃO • COMUNIDADE</div><h1>Um espaço para<br><em>organizar ideias.</em></h1><p>Partidos, filiações, lideranças e eleições comunitárias em um só lugar.</p><button class="btn btn-light" id="welcomeLogin">Acessar plataforma <span>→</span></button></div><div class="welcome-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orb-core">C</div><span class="float-tag tag-a">PARTIDOS</span><span class="float-tag tag-b">ELEIÇÕES</span><span class="float-tag tag-c">COMUNIDADE</span></div></div><div class="section-head"><div><div class="eyebrow">ACOMPANHAMENTO</div><h2>Visão da comunidade</h2></div><span class="muted">Dados atualizados pelo servidor</span></div><div class="stat-grid"><article class="stat-card"><span>Partidos ativos</span><strong id="statParties">—</strong><small>Organizações cadastradas</small></article><article class="stat-card"><span>Eleições publicadas</span><strong id="statElections">—</strong><small>Processos comunitários</small></article><article class="stat-card"><span>Minha situação</span><strong class="stat-word" id="statStatus">Visitante</strong><small>Estado do seu cadastro</small></article><article class="stat-card"><span>Eleitores aprovados</span><strong id="statUsers">—</strong><small>Perfis autorizados</small></article></div><div class="section-head"><div><div class="eyebrow">EM DESTAQUE</div><h2>Eleições na página inicial</h2><p class="muted">Processos eleitorais destacados pela administração.</p></div></div><div id="homeElectionList" class="card-grid"><div class="empty-state">Carregando eleições em destaque…</div></div><div class="info-grid"><article class="panel"><div class="panel-icon">♧</div><h3>Partidos e liderança</h3><p>Conheça organizações, solicite filiação e acompanhe suas estruturas internas. A presidência partidária é o principal cargo da plataforma.</p><button class="text-btn" data-goto="partidos">Explorar partidos →</button></article><article class="panel"><div class="panel-icon">▣</div><h3>Eleições comunitárias</h3><p>Disputas internas e gerais, com calendário, prazo de candidatura e regras configuradas para cada votação.</p><button class="text-btn" data-goto="eleicoes">Ver eleições →</button></article><article class="panel"><div class="panel-icon">✓</div><h3>Cadastro moderado</h3><p>Todos os perfis passam por análise administrativa e verificação manual antes de participar.</p><button class="text-btn" data-goto="perfil">Ver meu perfil →</button></article></div></section>
 <section class="content hidden" id="page-perfis"><div class="section-head"><div><div class="eyebrow">PARTICIPANTES</div><h2>Perfis públicos</h2><p class="muted">Consulte os participantes aprovados, seus partidos e atividades públicas.</p></div></div><section class="panel"><input id="publicProfileSearch" class="search-users" placeholder="Buscar por nome ou UF…" autocomplete="off"><div id="publicProfileList" class="card-grid" style="margin-top:14px"><div class="empty-state">Carregando perfis…</div></div></section></section>
