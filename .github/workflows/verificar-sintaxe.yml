@@ -1,0 +1,30 @@
+name: Verificar sintaxe do site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verificar Worker
+        run: node --check src/worker.js
+      - name: Verificar scripts do site
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('public/index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+          if (!scripts.length) throw new Error('Nenhum script encontrado no HTML.');
+          scripts.forEach((match, index) => {
+            try { new Function(match[1]); }
+            catch (error) { console.error('Erro no script', index + 1, error); process.exitCode = 1; }
+          });
+          console.log(scripts.length + ' script(s) verificado(s).');
+          NODE
