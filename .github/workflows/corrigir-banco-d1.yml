@@ -1,0 +1,45 @@
+name: Corrigir banco D1 (execução manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmacao:
+        description: Digite exatamente EXECUTAR-REPARO-D1 para autorizar a execução única
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reparo-d1-comunidade
+  cancel-in-progress: false
+
+jobs:
+  reparar:
+    if: ${{ inputs.confirmacao == 'EXECUTAR-REPARO-D1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Executar atualização no D1 remoto
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Falta cadastrar o segredo CLOUDFLARE_API_TOKEN no GitHub."
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Falta cadastrar a variável CLOUDFLARE_ACCOUNT_ID no GitHub."
+            exit 1
+          fi
+          npx --yes wrangler@4 d1 execute comunidade-db --remote --file=./CORRIGIR-BANCO-PENDENTE.sql --config=./wrangler.toml
