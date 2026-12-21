@@ -1,0 +1,6 @@
+ALTER TABLE posts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS candidacy_supports (id TEXT PRIMARY KEY,candidacy_id TEXT NOT NULL,user_id TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(candidacy_id) REFERENCES candidacies(id) ON DELETE CASCADE,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,UNIQUE(candidacy_id,user_id));
+CREATE INDEX IF NOT EXISTS candidacy_supports_idx ON candidacy_supports(candidacy_id);
+CREATE TABLE IF NOT EXISTS community_polls (id TEXT PRIMARY KEY,question TEXT NOT NULL,options_json TEXT NOT NULL,created_by TEXT NOT NULL,ends_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(created_by) REFERENCES users(id));
+CREATE TABLE IF NOT EXISTS community_poll_votes (id TEXT PRIMARY KEY,poll_id TEXT NOT NULL,user_id TEXT NOT NULL,option_index INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(poll_id) REFERENCES community_polls(id) ON DELETE CASCADE,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,UNIQUE(poll_id,user_id));
+CREATE INDEX IF NOT EXISTS community_poll_votes_poll_idx ON community_poll_votes(poll_id);
