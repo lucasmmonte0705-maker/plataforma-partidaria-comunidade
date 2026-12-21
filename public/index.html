@@ -262,8 +262,7 @@ async function loadMyRoleHistory(){
  if(!state.user){root.innerHTML='<p class="muted">Entre para consultar seus cargos.</p>';return;}
  try{const d=await api('/me/roles');
  root.innerHTML=d.roles.length?d.roles.map(r=>{
- const color=r.is_minor?'#a5d6a7':r.role_type==='moderation'?'#2878d0':'#23834b';
- return '<article class="role-history-item" style="border-left:4px solid '+color+'"><b>'+esc(r.role_title)+'</b><span class="pill">'+(r.role_type==='moderation'?'Moderação':r.is_minor?'Roleplay minoritário':'Roleplay')+'</span><small>'+new Date(r.started_at).toLocaleDateString('pt-BR')+' até '+(r.ended_at?new Date(r.ended_at).toLocaleDateString('pt-BR'):'atual')+'</small>'+((r.ended_at||(state.user?.isOwner&&r.source==='staff'))?'':'<button class="btn btn-outline btn-small" data-resign-role="'+r.id+'">Renunciar</button>')+'</article>';
+ return '<article class="role-history-item"><b>'+esc(r.role_title)+'</b><small>'+new Date(r.started_at).toLocaleDateString('pt-BR')+' até '+(r.ended_at?new Date(r.ended_at).toLocaleDateString('pt-BR'):'atual')+'</small>'+((r.ended_at||(state.user?.isOwner&&r.source==='staff'))?'':'<button class="btn btn-outline btn-small" data-resign-role="'+r.id+'">Renunciar</button>')+'</article>';
  }).join(''):'<p class="muted">Nenhum cargo registrado até agora.</p>';
  const canResign=d.roles.some(r=>!r.ended_at&&!(state.user?.isOwner&&r.source==='staff'));$('#resignAllRoles').classList.toggle('hidden',!canResign);$('#resignAllRoles').textContent=state.user?.isOwner?'Renunciar aos demais cargos':'Renunciar a todos os cargos';
  }catch(e){root.textContent=e.message;}
