@@ -336,6 +336,21 @@ async function route(req,env){
  const comment=path.match(/^\/api\/posts\/([^/]+)\/comments$/);if(comment&&method==='POST'){
   const {response,user}=await requireApproved(req,env);if(response)return response;const b=await body(req);const content=String(b.content||'').trim();if(!content||content.length>1000)return err('O comentário deve ter entre 1 e 1.000 caracteres.');const p=await env.DB.prepare("SELECT id FROM posts WHERE id=? AND status='published'").bind(comment[1]).first();if(!p)return err('Publicação não encontrada.',404);await env.DB.prepare('INSERT INTO post_comments(id,post_id,user_id,content) VALUES(?,?,?,?)').bind(id(),p.id,user.id,content).run();return json({ok:true},201);
  }
+ if(path==='/api/messages/conversations'&&method==='GET'){
+  const {response,user}=await requireApproved(req,env);if(response)return response;
+  const {results}=await env.DB.prepare(`SELECT u.id AS user_id,u.display_name,u.avatar_url,u.uf,
+   (SELECT m.content FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS last_message,
+   (SELECT m.sender_id FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS last_sender_id,
+   (SELECT m.created_at FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS last_message_at
+   FROM conversation_members mine
+   JOIN conversations c ON c.id=mine.conversation_id
+   JOIN conversation_members peer ON peer.conversation_id=c.id AND peer.user_id<>mine.user_id
+   JOIN users u ON u.id=peer.user_id
+   WHERE mine.user_id=? AND EXISTS(SELECT 1 FROM messages mx WHERE mx.conversation_id=c.id)
+   ORDER BY (SELECT MAX(ms.created_at) FROM messages ms WHERE ms.conversation_id=c.id) DESC
+   LIMIT 100`).bind(user.id).all();
+  return json({conversations:results});
+ }
  if(path==='/api/messages/users'&&method==='GET'){
   const {response}=await requireApproved(req,env);if(response)return response;const q=(url.searchParams.get('q')||'').trim().slice(0,60);if(q.length<2)return json({users:[]});const {results}=await env.DB.prepare("SELECT id,display_name,uf,avatar_url FROM users WHERE status='approved' AND display_name LIKE ? ORDER BY display_name LIMIT 20").bind('%'+q+'%').all();return json({users:results});
  }
