@@ -1,0 +1,33 @@
+name: Aplicar histórico de partidos e cargos (D1)
+on:
+  workflow_dispatch:
+    inputs:
+      confirmacao:
+        description: Digite exatamente APLICAR-HISTORICO-0014 para confirmar
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: comunidade-historico-d1-0014
+  cancel-in-progress: false
+jobs:
+  aplicar:
+    if: ${{ inputs.confirmacao == 'APLICAR-HISTORICO-0014' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Aplicar migração 0014 no D1 remoto
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Configure CLOUDFLARE_API_TOKEN (secret) e CLOUDFLARE_ACCOUNT_ID (variable) no GitHub."
+            exit 1
+          fi
+          npx --yes wrangler@4 d1 execute comunidade-db --remote --file=./migrations/0014_party_and_role_history.sql --config=./wrangler.toml
