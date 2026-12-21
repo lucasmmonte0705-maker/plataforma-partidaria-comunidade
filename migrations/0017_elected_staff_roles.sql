@@ -1,5 +1,7 @@
 -- Permite que eleições atribuam separadamente cargos de administrador e moderador.
 -- Mantém os registros antigos de roleplay/moderação e o histórico já existente.
+DROP TRIGGER IF EXISTS users_staff_role_history;
+
 CREATE TABLE profile_role_history_new (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
@@ -24,7 +26,6 @@ CREATE INDEX IF NOT EXISTS profile_role_history_active_idx ON profile_role_histo
 CREATE UNIQUE INDEX IF NOT EXISTS profile_role_history_election_role_unique ON profile_role_history(election_id,user_id,role_title,role_type) WHERE election_id IS NOT NULL;
 
 -- Evita duplicar no histórico o cargo que já foi registrado pela eleição.
-DROP TRIGGER IF EXISTS users_staff_role_history;
 CREATE TRIGGER users_staff_role_history
 AFTER UPDATE OF role ON users
 WHEN OLD.role IS NOT NEW.role
