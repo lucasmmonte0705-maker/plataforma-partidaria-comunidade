@@ -183,7 +183,7 @@ async function route(req,env){
   const data={name:b.name.trim().slice(0,80),uf:b.uf,ideology:String(b.ideology||'').slice(0,40)||null,avatarUrl:avatar||null,youtubeChannel:youtube};
   const staff=['owner','admin'].includes(u.role);let message;
   if(u.status==='approved'&&!staff){
-   await env.DB.prepare('UPDATE users SET pending_changes=? WHERE id=?').bind(JSON.stringify(data),u.id).run();message='Alterações enviadas. Seu perfil atual continua valendo até a análise.';
+   await env.DB.prepare('UPDATE users SET pending_changes=? WHERE id=?').bind(JSON.stringify(data),u.id).run();message='Alterações enviadas. Seu perfil atual continua valendo até a análise. Envie também uma mensagem para @expoueleitoral confirmando a alteração.';
   }else{
    await env.DB.prepare('UPDATE users SET display_name=?,uf=?,ideology=?,avatar_url=?,youtube_channel=?,status=?,pending_changes=NULL,rejection_reason=NULL WHERE id=?').bind(data.name,data.uf,data.ideology,data.avatarUrl,data.youtubeChannel,staff?'approved':'pending',u.id).run();message=staff?'Perfil atualizado.':submitted?'Pedido atualizado.':'Perfil enviado. Antes da aprovação, envie uma mensagem para @expoueleitoral confirmando que você é a pessoa indicada no cadastro. A equipe fará a conferência manual.';
    if(b.partyId&&!await waitUntil(env,u.id,b.partyId)){await env.DB.prepare("DELETE FROM party_memberships WHERE user_id=? AND status='pending'").bind(u.id).run();try{await env.DB.prepare("INSERT INTO party_memberships(id,party_id,user_id,status) VALUES(?,?,?,'pending') ON CONFLICT(party_id,user_id) DO UPDATE SET status='pending',role='member',requested_at=CURRENT_TIMESTAMP,decided_at=NULL,decided_by=NULL WHERE party_memberships.status IN ('ended','rejected')").bind(id(),b.partyId,u.id).run();}catch{}}
