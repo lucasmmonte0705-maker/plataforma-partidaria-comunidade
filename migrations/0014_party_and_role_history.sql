@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS profile_role_history (
 );
 CREATE INDEX IF NOT EXISTS profile_role_history_user_idx ON profile_role_history(user_id,started_at);
 CREATE INDEX IF NOT EXISTS profile_role_history_active_idx ON profile_role_history(role_title,role_type,ended_at);
+CREATE UNIQUE INDEX IF NOT EXISTS profile_role_history_election_role_unique ON profile_role_history(election_id,user_id,role_title,role_type) WHERE election_id IS NOT NULL;
 
 INSERT INTO profile_role_history(id,user_id,role_title,role_type,is_minor,source,started_at)
 SELECT 'staff-initial-'||id,id,
