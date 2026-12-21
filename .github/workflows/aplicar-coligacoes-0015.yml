@@ -1,4 +1,4 @@
-name: Aplicar atualização de coligações e decisões partidárias (0015)
+name: Aplicar atualizações de coligações e perfis (0015–0016)
 on:
   workflow_dispatch:
 permissions:
