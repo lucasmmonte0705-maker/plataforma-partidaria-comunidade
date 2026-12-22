@@ -31,7 +31,7 @@ jobs:
             exit 1
           fi
       - name: Criar backup SQL antes da migração
-        run: npx --yes wrangler@4 d1 export comunidade-db --remote --output=./backup-comunidade-antes-0021.sql --config=./wrangler.toml
+        run: npx --yes wrangler@4 d1 export comunidade-db --remote --skip-confirmation --output=./backup-comunidade-antes-0021.sql --config=./wrangler.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
