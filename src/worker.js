@@ -41,8 +41,6 @@ async function requireAdmin(req,env){const u=await currentUser(req,env);if(!u)re
 async function requireOwner(req,env){const u=await currentUser(req,env);if(!u)return {response:err('Faça login.',401)};if(u.role!=='owner')return {response:err('Somente o proprietário pode gerenciar administradores.',403)};return {user:u};}
 async function bumpAuthRateLimit(env,key,limit){if(!await tableExists(env,'auth_rate_limits'))return false;const stamp=Date.now(),row=await env.DB.prepare('SELECT attempts,window_started_at,blocked_until FROM auth_rate_limits WHERE key_hash=?').bind(key).first();if(Number(row?.blocked_until||0)>stamp)return true;const fresh=!row||stamp-Number(row.window_started_at||0)>=900000;const attempts=fresh?1:Number(row.attempts||0)+1,started=fresh?stamp:Number(row.window_started_at||stamp),blocked=attempts>=limit?stamp+900000:0;await env.DB.prepare('INSERT INTO auth_rate_limits(key_hash,attempts,window_started_at,blocked_until) VALUES(?,?,?,?) ON CONFLICT(key_hash) DO UPDATE SET attempts=excluded.attempts,window_started_at=excluded.window_started_at,blocked_until=excluded.blocked_until').bind(key,attempts,started,blocked).run();return blocked>0;}
 async function clearAuthRateLimit(env,key){if(!await tableExists(env,'auth_rate_limits'))return;await env.DB.prepare('DELETE FROM auth_rate_limits WHERE key_hash=?').bind(key).run();}
-async function verifyTurnstile(token,ip,env){if(!env.TURNSTILE_SECRET||!token)return false;try{const f=new FormData();f.set('secret',env.TURNSTILE_SECRET);f.set('response',token);if(ip)f.set('remoteip',ip);const r=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:f});if(!r.ok)return false;const d=await r.json();return !!d.success;}catch{return false;}}
-
 const OFFICIAL_PARTIES = [
  ['MDB','MOVIMENTO DEMOCRÁTICO BRASILEIRO','15'],['PDT','PARTIDO DEMOCRÁTICO TRABALHISTA','12'],['PT','PARTIDO DOS TRABALHADORES','13'],['PCdoB','PARTIDO COMUNISTA DO BRASIL','65'],['PSB','PARTIDO SOCIALISTA BRASILEIRO','40'],['PSDB','PARTIDO DA SOCIAL DEMOCRACIA BRASILEIRA','45'],['AGIR','AGIR','36'],['MOBILIZA','MOBILIZAÇÃO NACIONAL','33'],['CIDADANIA','CIDADANIA','23'],['PV','PARTIDO VERDE','43'],['AVANTE','AVANTE','70'],['PP','PROGRESSISTAS','11'],['PSTU','PARTIDO SOCIALISTA DOS TRABALHADORES UNIFICADO','16'],['PCB','PARTIDO COMUNISTA BRASILEIRO','21'],['PRTB','PARTIDO RENOVADOR TRABALHISTA BRASILEIRO','28'],['DC','DEMOCRACIA CRISTÃ','27'],['PCO','PARTIDO DA CAUSA OPERÁRIA','29'],['PODE','PODEMOS','20'],['REPUBLICANOS','REPUBLICANOS','10'],['PSOL','PARTIDO SOCIALISMO E LIBERDADE','50'],['PL','PARTIDO LIBERAL','22'],['PSD','PARTIDO SOCIAL DEMOCRÁTICO','55'],['SOLIDARIEDADE','SOLIDARIEDADE','77'],['NOVO','PARTIDO NOVO','30'],['REDE','REDE SUSTENTABILIDADE','18'],['DEMOCRATA','DEMOCRATA','35'],['UP','UNIDADE POPULAR','80'],['UNIÃO','UNIÃO BRASIL','44'],['PRD','PARTIDO RENOVAÇÃO DEMOCRÁTICA','25'],['MISSÃO','PARTIDO MISSÃO','14']
 ];
@@ -278,6 +276,23 @@ async function route(req,env){
    await env.DB.prepare('UPDATE users SET failed_logins=0,locked_until=0 WHERE id=?').bind(u.id).run();
   }
   await Promise.all([clearAuthRateLimit(env,ipKey),clearAuthRateLimit(env,userKey)]);if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
+ }
+ if(path==='/api/auth/change-password'&&method==='POST'){
+  const u=await currentUser(req,env);if(!u)return err('Sua sessão expirou. Entre novamente para alterar a senha.',401);
+  const b=await body(req),current=String(b.currentPassword||''),next=String(b.newPassword||''),confirm=String(b.confirmPassword||'');
+  if(current.length<8||current.length>128)return err('Informe sua senha atual corretamente.');
+  if(next.length<8||next.length>128)return err('A nova senha deve ter de 8 a 128 caracteres.');
+  if(next!==confirm)return err('A confirmação da nova senha não confere.');
+  if(next===current)return err('A nova senha precisa ser diferente da atual.');
+  const limitKey=await sha256('password-change:'+u.id);if(await bumpAuthRateLimit(env,limitKey,8))return err('Muitas tentativas de alteração. Aguarde 15 minutos.',429);
+  if(await hashPassword(current,u.password_salt)!==u.password_hash)return err('A senha atual está incorreta.',401);
+  const salt=hex(crypto.getRandomValues(new Uint8Array(16))),passwordHash=await hashPassword(next,salt);
+  await env.DB.prepare('UPDATE users SET password_hash=?,password_salt=?,failed_logins=0,locked_until=0,session_version=COALESCE(session_version,0)+1 WHERE id=?').bind(passwordHash,salt,u.id).run();
+  await clearAuthRateLimit(env,limitKey);
+  const updated=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
+  await audit(env,u.id,'password_changed','user',u.id,{allOtherSessionsRevoked:true});
+  const cookie=await makeSession(updated,env);
+  return json({ok:true,user:safeUser(updated),message:'Senha alterada. As outras sessões desta conta foram encerradas.'},200,{'set-cookie':'session='+cookie+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+Number(env.SESSION_DAYS||7)*86400});
  }
  if(path==='/api/auth/me'&&method==='GET'){const u=await currentUser(req,env);return json({user:u?safeUser(u):null});}
  if(path==='/api/me/roles'&&method==='GET'){const {response,user}=await requireApproved(req,env);if(response)return response;if(!await tableExists(env,'profile_role_history'))return err('O histórico de cargos aguarda a atualização 0014 do banco.',503);if(user.role==='owner')await env.DB.prepare("INSERT INTO profile_role_history(id,user_id,role_title,role_type,is_minor,source) SELECT ?,?,'Proprietário','moderation',0,'staff' WHERE NOT EXISTS(SELECT 1 FROM profile_role_history WHERE user_id=? AND source='staff' AND ended_at IS NULL)").bind(id(),user.id,user.id).run();const {results}=await env.DB.prepare('SELECT * FROM profile_role_history WHERE user_id=? ORDER BY started_at DESC').bind(user.id).all();return json({roles:results,canResignOwner:true});}
