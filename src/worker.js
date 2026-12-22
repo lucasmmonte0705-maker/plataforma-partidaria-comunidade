@@ -258,7 +258,7 @@ async function route(req,env){
  if((path==='/api/auth/register'||path==='/api/auth/login')&&method==='POST'){
   const b=await body(req);if(!env.SESSION_SECRET)return err('Login ainda não configurado.',503);
   const username=String(b.username||'').trim().toLowerCase(), password=String(b.password||'');
-  const ip=String(req.headers.get('CF-Connecting-IP')||'unknown'),ipKey=await sha256('ip:'+ip),userKey=await sha256('username:'+username);if(await bumpAuthRateLimit(env,ipKey,40)||(path==='/api/auth/login'&&await bumpAuthRateLimit(env,userKey,8)))return err('Muitas tentativas de acesso. Aguarde 15 minutos antes de tentar novamente.',429);
+  // Sem CAPTCHA nem bloqueio por IP: a proteção de senha é aplicada por conta abaixo.
   if(!/^[a-z0-9._-]{3,30}$/.test(username))return err('O usuário deve ter de 3 a 30 caracteres: letras sem acento, números, ponto, hífen ou _.');
   if(password.length<8||password.length>128)return err('A senha deve ter de 8 a 128 caracteres.');
   const key='local:'+username;let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(key).first();
@@ -270,12 +270,12 @@ async function route(req,env){
   }else{
    if(u&&u.locked_until>Date.now())return err('Muitas tentativas. Aguarde 15 minutos.',429);
    if(!u||await hashPassword(password,u.password_salt)!==u.password_hash){
-    if(u){const n=(u.failed_logins||0)+1;await env.DB.prepare('UPDATE users SET failed_logins=?,locked_until=? WHERE id=?').bind(n>=5?0:n,n>=5?Date.now()+900000:0,u.id).run();}
+    if(u){const n=(u.failed_logins||0)+1;await env.DB.prepare('UPDATE users SET failed_logins=?,locked_until=? WHERE id=?').bind(n>=10?0:n,n>=10?Date.now()+900000:0,u.id).run();}
     return err('Usuário ou senha incorretos.',401);
    }
    await env.DB.prepare('UPDATE users SET failed_logins=0,locked_until=0 WHERE id=?').bind(u.id).run();
   }
-  await Promise.all([clearAuthRateLimit(env,ipKey),clearAuthRateLimit(env,userKey)]);if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
+  if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
  }
  if(path==='/api/auth/change-password'&&method==='POST'){
   const u=await currentUser(req,env);if(!u)return err('Sua sessão expirou. Entre novamente para alterar a senha.',401);
@@ -284,7 +284,7 @@ async function route(req,env){
   if(next.length<8||next.length>128)return err('A nova senha deve ter de 8 a 128 caracteres.');
   if(next!==confirm)return err('A confirmação da nova senha não confere.');
   if(next===current)return err('A nova senha precisa ser diferente da atual.');
-  const limitKey=await sha256('password-change:'+u.id);if(await bumpAuthRateLimit(env,limitKey,8))return err('Muitas tentativas de alteração. Aguarde 15 minutos.',429);
+  const limitKey=await sha256('password-change:'+u.id);if(await bumpAuthRateLimit(env,limitKey,10))return err('Muitas tentativas de alteração. Aguarde 15 minutos.',429);
   if(await hashPassword(current,u.password_salt)!==u.password_hash)return err('A senha atual está incorreta.',401);
   const salt=hex(crypto.getRandomValues(new Uint8Array(16))),passwordHash=await hashPassword(next,salt);
   await env.DB.prepare('UPDATE users SET password_hash=?,password_salt=?,failed_logins=0,locked_until=0,session_version=COALESCE(session_version,0)+1 WHERE id=?').bind(passwordHash,salt,u.id).run();
@@ -412,7 +412,7 @@ async function route(req,env){
  const user=await currentUser(req,env);let voterId=null,voterUf=null,tokenHash=null,token='',newToken=false;
  if(e.election_type==='internal'){if(!user)return err('Entre com uma conta aprovada e filiada ao partido.',401);if(activeBan(user)||user.status!=='approved'||user.review_flag==='suspect')return err('Esta eleição é exclusiva para filiados aprovados.',403);const m=await env.DB.prepare("SELECT 1 AS ok FROM party_memberships WHERE user_id=? AND party_id=? AND status='active'").bind(user.id,e.party_id).first();if(!m)return err('Votação restrita aos filiados do partido.',403);}
  else if(user){if(activeBan(user))return err('Sua conta está suspensa.',403);const group=voterGroup(user),groups=Array.isArray(rules.allowedVoterGroups)?rules.allowedVoterGroups:['approved'];if(!group||!groups.includes(group))return err('Sua categoria não está autorizada a votar.',403);if(rules.allowedUFs?.length&&!rules.allowedUFs.includes(user.uf))return err('Seu estado não está habilitado.',403);}
- else{const groups=Array.isArray(rules.allowedVoterGroups)?rules.allowedVoterGroups:['approved'];if(mode==='map')return err('Eleição com mapa exige conta e UF cadastrada.',401);if(!groups.includes('visitors'))return err('Esta eleição exige uma conta autorizada.',401);const guestIp=String(req.headers.get('CF-Connecting-IP')||'unknown'),guestVoteKey=await sha256('guest-vote-ip:'+guestIp);if(await bumpAuthRateLimit(env,guestVoteKey,30))return err('Muitos votos anônimos foram registrados desta rede. Aguarde 15 minutos ou entre com sua conta para continuar.',429);token=cookieValue(req,'anon_vote');if(!/^[a-f0-9]{64}$/.test(token)){token=hex(crypto.getRandomValues(new Uint8Array(32)));newToken=true;}tokenHash=await sha256(token+':'+e.id);}
+ else{const groups=Array.isArray(rules.allowedVoterGroups)?rules.allowedVoterGroups:['approved'];if(mode==='map')return err('Eleição com mapa exige conta e UF cadastrada.',401);if(!groups.includes('visitors'))return err('Esta eleição exige uma conta autorizada.',401);token=cookieValue(req,'anon_vote');if(!/^[a-f0-9]{64}$/.test(token)){token=hex(crypto.getRandomValues(new Uint8Array(32)));newToken=true;}tokenHash=await sha256(token+':'+e.id);}
  if(user){voterId=user.id;voterUf=UFS.has(user.uf)?user.uf:null;const previous=await env.DB.prepare('SELECT id FROM votes WHERE election_id=? AND voter_user_id=? LIMIT 1').bind(e.id,user.id).first();if(previous)return err('Você já votou nesta eleição. Cada eleitor pode registrar apenas uma cédula.',409);const anonCookie=cookieValue(req,'anon_vote');if(/^[a-f0-9]{64}$/.test(anonCookie)){const priorHash=await sha256(anonCookie+':'+e.id),[oldAnonymous,newAnonymous]=await Promise.all([env.DB.prepare('SELECT id FROM anonymous_votes WHERE election_id=? AND token_hash=? LIMIT 1').bind(e.id,priorHash).first(),env.DB.prepare('SELECT id FROM election_ballots WHERE election_id=? AND anonymous_token_hash=? LIMIT 1').bind(e.id,priorHash).first()]);if(oldAnonymous||newAnonymous)return err('Este navegador já registrou um voto nesta eleição.',409);}}else if(tokenHash){const previous=await env.DB.prepare('SELECT id FROM anonymous_votes WHERE election_id=? AND token_hash=? LIMIT 1').bind(e.id,tokenHash).first();if(previous)return err('Este navegador já registrou um voto nesta eleição.',409);}if(mode==='map'&&(!voterId||!voterUf))return err('Mapa exige conta identificada e UF cadastrada.');
  const ballotId=id();try{const batch=[env.DB.prepare('INSERT INTO election_ballots(id,election_id,voter_user_id,anonymous_token_hash,voter_uf) VALUES(?,?,?,?,?)').bind(ballotId,e.id,voterId,tokenHash,voterUf),...choices.map(cid=>env.DB.prepare('INSERT INTO election_ballot_choices(id,ballot_id,candidacy_id) VALUES(?,?,?)').bind(id(),ballotId,cid)),...partyChoices.map(pid=>env.DB.prepare('INSERT INTO election_ballot_party_choices(id,ballot_id,party_id) VALUES(?,?,?)').bind(id(),ballotId,pid))];await env.DB.batch(batch);const headers=newToken?{'set-cookie':'anon_vote='+token+'; HttpOnly; Secure; SameSite=Strict; Path=/api/; Max-Age=31536000'}:{};return json({message:'Voto registrado com sucesso.'},201,headers);}catch{return err('Você já votou nesta eleição. Cada eleitor pode registrar apenas uma cédula.');}
  }
