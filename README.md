@@ -11,7 +11,7 @@ A aplicação usa **Cloudflare Workers + D1**. A interface fica em `public/index
 - Aprovação de perfis e classificação de contas suspeitas.
 - Suspensão temporária ou permanente de contas pela administração autorizada.
 - Catálogo de partidos e gestão de filiações.
-- Espaço privado de cada partido, com chat e decisões internas.
+- Espaço privado de cada partido, com chat, decisões internas e votação de candidaturas (aprovação ou substituição por 51% dos filiados ativos).
 - Eleições gerais e internas, candidaturas, regras de elegibilidade, votação e apuração.
 - Propostas de eleições criadas por participantes, sujeitas à publicação administrativa.
 - Apoio, neutralidade, oposição e independência partidária em eleições gerais.
@@ -42,7 +42,7 @@ Com Wrangler, a aplicação das migrações remotas é feita por:
 npx wrangler d1 migrations apply comunidade-db --remote
 ```
 
-O diagnóstico administrativo do site também confere tabelas e colunas esperadas. Se ele indicar itens pendentes, não tente corrigir apagando ou recriando o banco.
+A migração `0023_party_candidacy_votes.sql` cria as votações partidárias de candidaturas. Em banco existente, faça backup e execute o workflow **Aplicar atualização do banco (0023)** em GitHub → Actions, informando `APLICAR-BANCO-0023`. Não execute `setup-d1.sql` no banco existente. O diagnóstico administrativo do site também confere tabelas e colunas esperadas. Se ele indicar itens pendentes, não tente corrigir apagando ou recriando o banco.
 
 ## Publicação
 
