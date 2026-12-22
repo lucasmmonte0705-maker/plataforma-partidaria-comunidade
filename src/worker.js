@@ -210,7 +210,7 @@ async function route(req,env){
  candidacy_supports:['id','candidacy_id','user_id','created_at'],
  community_polls:['id','question','options_json','created_by','ends_at','created_at'],
  community_poll_votes:['id','poll_id','user_id','option_index','created_at'],
- election_ballots:['id','election_id','voter_user_id','anonymous_token_hash','voter_uf','created_at','vote_type'],
+ election_ballots:['id','election_id','voter_user_id','anonymous_token_hash','voter_uf','created_at','vote_type','blank_votes','null_votes'],
  election_electorates:['election_id','created_at'],
  election_eligible_voters:['election_id','user_id','voter_uf','voted_at'],
  election_ballot_choices:['id','ballot_id','candidacy_id','created_at'],
@@ -306,7 +306,8 @@ async function route(req,env){
   // Sem CAPTCHA nem bloqueio por IP: a proteção de senha é aplicada por conta abaixo.
   if(!/^[a-z0-9._-]{3,30}$/.test(username))return err('O usuário deve ter de 3 a 30 caracteres: letras sem acento, números, ponto, hífen ou _.');
   if(password.length<8||password.length>128)return err('A senha deve ter de 8 a 128 caracteres.');
-  const key='local:'+username;let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(key).first();
+  const ip=req.headers.get('CF-Connecting-IP');if(ip){const ipKey=await sha256('auth-ip:'+ip);if(await bumpAuthRateLimit(env,ipKey,120))return err('Muitas tentativas a partir desta rede. Aguarde 15 minutos.',429);}
+  const key='local:'+username,accountLimitKey=await sha256('auth-account:'+username);if(await bumpAuthRateLimit(env,accountLimitKey,10))return err('Muitas tentativas para este usuário. Aguarde 15 minutos.',429);let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(key).first();
   if(path==='/api/auth/register'){
    if(u)return err('Esse nome de usuário já existe.',409);
    const salt=hex(crypto.getRandomValues(new Uint8Array(16)));const uid=id();
@@ -320,7 +321,7 @@ async function route(req,env){
    }
    await env.DB.prepare('UPDATE users SET failed_logins=0,locked_until=0 WHERE id=?').bind(u.id).run();
   }
-  if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
+  await clearAuthRateLimit(env,accountLimitKey);if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
  }
  if(path==='/api/auth/change-password'&&method==='POST'){
   const u=await currentUser(req,env);if(!u)return err('Sua sessão expirou. Entre novamente para alterar a senha.',401);
