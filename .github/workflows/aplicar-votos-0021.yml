@@ -30,6 +30,17 @@ jobs:
             echo "::error::Configure CLOUDFLARE_API_TOKEN (secret) e CLOUDFLARE_ACCOUNT_ID (variable) no GitHub."
             exit 1
           fi
+      - name: Criar backup SQL antes da migração
+        run: npx --yes wrangler@4 d1 export comunidade-db --remote --output=./backup-comunidade-antes-0021.sql --config=./wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Guardar backup por 30 dias
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-d1-antes-0021
+          path: ./backup-comunidade-antes-0021.sql
+          retention-days: 30
       - name: Aplicar migração 0021
         run: npx --yes wrangler@4 d1 execute comunidade-db --remote --file=./migrations/0021_blank_null_abstentions.sql --config=./wrangler.toml
         env:
