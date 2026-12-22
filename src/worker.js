@@ -295,8 +295,35 @@ async function route(req,env){
   const allocated=new Map();let cutoff=null,tie=false;
   for(let seat=0;seat<winnersCount;seat++){let best=null;for(const g of groupList){if(!g.candidates.length||(allocated.get(g.id)||0)>=g.candidates.length)continue;const score=g.votes/(1+(allocated.get(g.id)||0));if(!best||score>best.score)best={group:g,score};else if(score===best.score){tie=true;if(String(g.name).localeCompare(String(best.group.name))<0)best={group:g,score};}}if(!best||best.score<=0)break;allocated.set(best.group.id,(allocated.get(best.group.id)||0)+1);cutoff=best.score;}
   for(const g of groupList)g.seats=allocated.get(g.id)||0;
-  // A legenda de cada partido permanece dentro do próprio partido e é atribuída ao seu candidato mais próximo da faixa de vagas do bloco.
-  for(const g of groupList){for(const p of g.parties){const legend=Number(p.legendVotes||0);if(!legend||!p.candidates.length)continue;const electedSet=new Set(g.candidates.slice(0,g.seats).map(c=>c.id));const next=p.candidates.filter(c=>!electedSet.has(c.id)).sort((x,y)=>Number(y.votes||0)-Number(x.votes||0))[0]||p.candidates.slice().sort((x,y)=>Number(x.votes||0)-Number(y.votes||0))[0];if(next){next.legendVotesAllocated=legend;next.votes=Number(next.votes||0)+legend;}}}
+  // Voto inteligente: distribuir a legenda em etapas para tentar conquistar o maior número possível de vagas para cada partido.
+  // Reforça primeiro o candidato mais próximo da última vaga do bloco; se ele ultrapassar o corte,
+  // recalcula a classificação e usa o saldo para tentar viabilizar outra candidatura do mesmo partido.
+  for(const g of groupList){
+   for(const p of g.parties){
+    let remaining=Math.max(0,Math.floor(Number(p.legendVotes||0)));
+    const partyCandidates=g.candidates.filter(c=>c.party_id===p.id);
+    if(!remaining||!partyCandidates.length)continue;
+    const addLegend=(candidate,amount)=>{if(!candidate||amount<=0)return;candidate.legendVotesAllocated=Number(candidate.legendVotesAllocated||0)+amount;candidate.votes=Number(candidate.votes||0)+amount;remaining-=amount;};
+    while(remaining>0){
+     const ranked=g.candidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
+     const electedIds=new Set(ranked.slice(0,g.seats).map(c=>c.id));
+     const outside=partyCandidates.filter(c=>!electedIds.has(c.id)).sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
+     if(g.seats>0&&outside.length){
+      const target=outside[0],cutoff=Number(ranked[Math.min(g.seats,ranked.length)-1]?.votes||0);
+      const needed=Math.max(1,cutoff-Number(target.votes||0)+1);
+      // Se o saldo não basta para conquistar a vaga, todo ele vai ao candidato mais próximo do corte.
+      addLegend(target,Math.min(remaining,needed));
+     }else{
+      // Sem outra vaga para disputar (ou com todos os candidatos do partido já eleitos),
+      // reforça o candidato mais próximo da faixa de corte.
+      const target=g.seats>0
+       ?partyCandidates.slice().sort((x,y)=>Number(x.votes||0)-Number(y.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0]
+       :partyCandidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0];
+      addLegend(target,remaining);
+     }
+    }
+   }
+  }
   for(const g of groupList){for(const c of g.candidates){c.coalitionId=g.coalitionId||null;c.voluntaryVotes=Number(c.votes||0)-Number(c.legendVotesAllocated||0);c.transferredVotesIn=0;c.transferredVotesOut=0;}}
   if(progress>=1&&await tableExists(env,'coalition_vote_transfers')){
    const transferRows=await env.DB.prepare("SELECT donor_candidacy_id,recipient_candidacy_id,max_votes FROM coalition_vote_transfers WHERE election_id=? AND status='active' AND max_votes>0 ORDER BY created_at,id").bind(e.id).all();
