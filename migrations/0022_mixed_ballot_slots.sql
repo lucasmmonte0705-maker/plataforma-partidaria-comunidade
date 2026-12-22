@@ -1,0 +1,2 @@
+ALTER TABLE election_ballots ADD COLUMN blank_votes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE election_ballots ADD COLUMN null_votes INTEGER NOT NULL DEFAULT 0;
