@@ -260,14 +260,14 @@ async function route(req,env){
  if((path==='/api/auth/register'||path==='/api/auth/login')&&method==='POST'){
   const b=await body(req);if(!env.SESSION_SECRET)return err('Login ainda não configurado.',503);
   const username=String(b.username||'').trim().toLowerCase(), password=String(b.password||'');
-  const ip=String(req.headers.get('CF-Connecting-IP')||'unknown'),ipKey=await sha256('ip:'+ip),userKey=await sha256('username:'+username);if(await bumpAuthRateLimit(env,ipKey,40)||await bumpAuthRateLimit(env,userKey,8))return err('Muitas tentativas de acesso. Aguarde 15 minutos antes de tentar novamente.',429);
+  const ip=String(req.headers.get('CF-Connecting-IP')||'unknown'),ipKey=await sha256('ip:'+ip),userKey=await sha256('username:'+username);if(await bumpAuthRateLimit(env,ipKey,40)||(path==='/api/auth/login'&&await bumpAuthRateLimit(env,userKey,8)))return err('Muitas tentativas de acesso. Aguarde 15 minutos antes de tentar novamente.',429);
   if(!/^[a-z0-9._-]{3,30}$/.test(username))return err('O usuário deve ter de 3 a 30 caracteres: letras sem acento, números, ponto, hífen ou _.');
   if(password.length<8||password.length>128)return err('A senha deve ter de 8 a 128 caracteres.');
   const key='local:'+username;let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(key).first();
   if(path==='/api/auth/register'){
    if(u)return err('Esse nome de usuário já existe.',409);
    const salt=hex(crypto.getRandomValues(new Uint8Array(16)));const uid=id();
-   try{await env.DB.prepare('INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin,password_hash,password_salt) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(uid,key,username,username,'CE','','profile_incomplete',0,await hashPassword(password,salt),salt).run();}catch{return err('Não foi possível criar a conta. Tente outro nome de usuário.',409);}
+   try{await env.DB.prepare('INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin,password_hash,password_salt) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(uid,key,username,username,'CE','',code(),'profile_incomplete',0,await hashPassword(password,salt),salt).run();}catch(e){console.error('Falha ao criar conta:',e);return err('Não foi possível concluir o cadastro por um erro interno. Tente novamente em instantes.',500);}
    u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();
   }else{
    if(u&&u.locked_until>Date.now())return err('Muitas tentativas. Aguarde 15 minutos.',429);
