@@ -93,11 +93,11 @@ async function applyStaffMotion(env,motion,actor){
 }
 async function route(req,env){
  const url=new URL(req.url), path=url.pathname, method=req.method;
- // Protege todas as operações que alteram dados contra requisições cross-site no navegador.
+ // Protege operações que alteram dados contra requisições de outros sites.
  if(!['GET','HEAD','OPTIONS'].includes(method)){
   const origin=req.headers.get('origin');
   const fetchSite=req.headers.get('sec-fetch-site');
-  if((origin&&origin!==url.origin)||fetchSite==='cross-site')return err('Origem da requisição não permitida.',403);
+  if((origin&&origin!==url.origin)||fetchSite==='cross-site'||(!origin&&fetchSite!=='same-origin'))return err('Origem da requisição não permitida.',403);
  }
  if(path==='/api/system/messages'&&method==='GET'){
   const {response,user}=await requireApproved(req,env);if(response)return response;
