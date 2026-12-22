@@ -181,6 +181,7 @@ async function route(req,env){
  if(path==='/api/health'){try{await env.DB.prepare('SELECT 1 AS ok').first();return json({ok:true,database:true,app:env.APP_NAME||'Comunidade Política'});}catch(error){console.error('health database check failed',error?.stack||error);return json({ok:false,database:false,app:env.APP_NAME||'Comunidade Política'},503);}}
  if(path==='/api/admin/diagnostics'&&method==='GET'){const {response}=await requireAdmin(req,env);if(response)return response;const required={
  users:['id','google_sub','email','display_name','uf','ideology','avatar_url','youtube_channel','verification_code','status','is_admin','created_at','reviewed_at','reviewed_by','rejection_reason','role','password_hash','password_salt','failed_logins','locked_until','pending_changes','review_flag','banned_until','ban_reason','session_version','last_seen_at','last_seen_public'],
+ auth_rate_limits:['key_hash','attempts','window_started_at','blocked_until'],
  parties:['id','name','acronym','description','logo_url','created_by','president_user_id','status','created_at','is_official','official_number','color_hex','dissolved_at','dissolution_reason','automatic_origin'],
  party_memberships:['id','party_id','user_id','role','status','requested_at','decided_at','decided_by'],
  membership_history:['id','user_id','party_id','joined_at','left_at'],
