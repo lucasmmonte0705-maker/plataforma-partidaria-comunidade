@@ -295,34 +295,30 @@ async function route(req,env){
   const allocated=new Map();let cutoff=null,tie=false;
   for(let seat=0;seat<winnersCount;seat++){let best=null;for(const g of groupList){if(!g.candidates.length||(allocated.get(g.id)||0)>=g.candidates.length)continue;const score=g.votes/(1+(allocated.get(g.id)||0));if(!best||score>best.score)best={group:g,score};else if(score===best.score){tie=true;if(String(g.name).localeCompare(String(best.group.name))<0)best={group:g,score};}}if(!best||best.score<=0)break;allocated.set(best.group.id,(allocated.get(best.group.id)||0)+1);cutoff=best.score;}
   for(const g of groupList)g.seats=allocated.get(g.id)||0;
-  // Voto inteligente: distribuir a legenda em etapas para tentar conquistar o maior número possível de vagas para cada partido.
-  // Reforça primeiro o candidato mais próximo da última vaga do bloco; se ele ultrapassar o corte,
-  // recalcula a classificação e usa o saldo para tentar viabilizar outra candidatura do mesmo partido.
+  // Voto inteligente por coligação: toda a legenda do bloco é um único conjunto,
+  // distribuído diretamente entre todos os candidatos da coligação, independentemente do partido.
+  const legendAllocationGroups=[];
   for(const g of groupList){
-   for(const p of g.parties){
-    let remaining=Math.max(0,Math.floor(Number(p.legendVotes||0)));
-    const partyCandidates=g.candidates.filter(c=>c.party_id===p.id);
-    if(!remaining||!partyCandidates.length)continue;
-    const addLegend=(candidate,amount)=>{if(!candidate||amount<=0)return;candidate.legendVotesAllocated=Number(candidate.legendVotesAllocated||0)+amount;candidate.votes=Number(candidate.votes||0)+amount;remaining-=amount;};
-    while(remaining>0){
-     const ranked=g.candidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
-     const electedIds=new Set(ranked.slice(0,g.seats).map(c=>c.id));
-     const outside=partyCandidates.filter(c=>!electedIds.has(c.id)).sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
-     if(g.seats>0&&outside.length){
-      const target=outside[0],cutoff=Number(ranked[Math.min(g.seats,ranked.length)-1]?.votes||0);
-      const needed=Math.max(1,cutoff-Number(target.votes||0)+1);
-      // Se o saldo não basta para conquistar a vaga, todo ele vai ao candidato mais próximo do corte.
-      addLegend(target,Math.min(remaining,needed));
-     }else{
-      // Sem outra vaga para disputar (ou com todos os candidatos do partido já eleitos),
-      // reforça o candidato mais próximo da faixa de corte.
-      const target=g.seats>0
-       ?partyCandidates.slice().sort((x,y)=>Number(x.votes||0)-Number(y.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0]
-       :partyCandidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0];
-      addLegend(target,remaining);
-     }
+   let remaining=Math.max(0,Math.floor(g.parties.reduce((sum,p)=>sum+Number(p.legendVotes||0),0)));
+   const coalitionLabel=g.parties.map(p=>String(p.name||'').trim()).filter(Boolean).join('-')||g.name||'Legenda';
+   for(const c of g.candidates){c.legendVotesAllocated=0;c.legendLabel=coalitionLabel;}
+   const addLegend=(candidate,amount)=>{if(!candidate||amount<=0)return;candidate.legendVotesAllocated=Number(candidate.legendVotesAllocated||0)+amount;candidate.votes=Number(candidate.votes||0)+amount;remaining-=amount;};
+   while(remaining>0&&g.candidates.length){
+    const ranked=g.candidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
+    const electedIds=new Set(ranked.slice(0,g.seats).map(c=>c.id));
+    const outside=ranked.filter(c=>!electedIds.has(c.id));
+    if(g.seats>0&&outside.length){
+     const target=outside[0],cutoff=Number(ranked[Math.min(g.seats,ranked.length)-1]?.votes||0);
+     const needed=Math.max(1,cutoff-Number(target.votes||0)+1);
+     addLegend(target,Math.min(remaining,needed));
+    }else{
+     const target=g.seats>0
+      ?ranked.slice(0,g.seats).sort((x,y)=>Number(x.votes||0)-Number(y.votes||0))[0]
+      :ranked[0];
+     addLegend(target,remaining);
     }
    }
+   legendAllocationGroups.push({id:g.id,coalitionId:g.coalitionId,partyIds:g.parties.map(p=>p.id),candidateIds:g.candidates.map(c=>c.id),label:coalitionLabel});
   }
   for(const g of groupList){for(const c of g.candidates){c.coalitionId=g.coalitionId||null;c.voluntaryVotes=Number(c.votes||0)-Number(c.legendVotesAllocated||0);c.transferredVotesIn=0;c.transferredVotesOut=0;}}
   if(progress>=1&&await tableExists(env,'coalition_vote_transfers')){
@@ -339,12 +335,12 @@ async function route(req,env){
  }else{winners=candidates.slice(0,winnersCount);winnersFinalized=shown.length>0&&candidates.length>=winnersCount&&candidates[winnersCount-1].votes>0&&(candidates.length===winnersCount||candidates[winnersCount-1].votes>candidates[winnersCount].votes);for(const c of candidates){c.voluntaryVotes=Number(c.votes||0);c.legendVotesAllocated=0;c.transferredVotesIn=0;c.transferredVotesOut=0;}}
  for(const uf of new Set([...Object.keys(stateBallotTotals),...Object.keys(stateTally),...Object.keys(statePartyTally)])){
   const counts=stateTally[uf]||{},localPartyTally=statePartyTally[uf]||{},total=Object.values(counts).reduce((a,b)=>a+b,0)+Object.values(localPartyTally).reduce((a,b)=>a+b,0);
-  // A apuração estadual usa a mesma distribuição inteligente definida no resultado geral.
-  // Os votos de legenda de cada UF são rateados conforme a parcela que cada candidatura recebeu no total da eleição.
+  // A apuração estadual também trata a legenda como um conjunto por coligação.
+  // O rateio acompanha a participação de cada candidato na distribuição inteligente geral.
   const localLegendByCandidate=new Map();
-  for(const p of partyResults){
-   const partyCandidates=candidates.filter(c=>c.party_id===p.id),localLegend=Math.max(0,Math.floor(Number(localPartyTally[p.id]||0)));
-   const weighted=partyCandidates.map(c=>({id:c.id,weight:Math.max(0,Number(c.legendVotesAllocated||0))})).filter(x=>x.weight>0);
+  for(const group of legendAllocationGroups){
+   const localLegend=group.partyIds.reduce((sum,pid)=>sum+Math.max(0,Math.floor(Number(localPartyTally[pid]||0))),0);
+   const weighted=group.candidateIds.map(id=>{const candidate=candidates.find(c=>c.id===id);return {id,weight:Math.max(0,Number(candidate?.legendVotesAllocated||0))};}).filter(x=>x.weight>0);
    const weightTotal=weighted.reduce((n,x)=>n+x.weight,0);
    if(!localLegend||!weightTotal)continue;
    let assigned=0;
@@ -352,7 +348,7 @@ async function route(req,env){
    let leftover=localLegend-assigned;
    shares.sort((a,b)=>b.remainder-a.remainder||String(a.id).localeCompare(String(b.id)));
    for(let i=0;i<shares.length&&leftover>0;i++,leftover--)shares[i].base++;
-   for(const x of shares)if(x.base)localLegendByCandidate.set(x.id,x.base);
+   for(const x of shares)if(x.base)localLegendByCandidate.set(x.id,(localLegendByCandidate.get(x.id)||0)+x.base);
   }
   const localCandidates=candidates.map(c=>{const ownVotes=Number(counts[c.id]||0),legendVotes=Number(localLegendByCandidate.get(c.id)||0),votes=ownVotes+legendVotes;return {...c,votes,voluntaryVotes:ownVotes,legendVotesAllocated:legendVotes,transferredVotesIn:0,transferredVotesOut:0,percentage:total?Math.round(votes*1000/total)/10:0};}).sort((a,b)=>b.votes-a.votes);
   for(const c of localCandidates){const rank=localCandidates.filter(x=>x.party_id===c.party_id&&x.votes>c.votes).length;c.color=partyShade(c.color_hex,rank);}
