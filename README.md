@@ -25,7 +25,7 @@ A aplicação usa **Cloudflare Workers + D1**. A interface fica em `public/index
 
 O cadastro atual usa usuário e senha. **Google OAuth e Turnstile não fazem parte do fluxo atual**; instruções antigas sobre esses serviços não devem ser seguidas.
 
-O Worker exige o secret `SESSION_SECRET`. Configure-o como secret no ambiente Cloudflare, nunca dentro do HTML ou em arquivo público. O sistema também aplica limites de tentativas por IP e por nome de usuário.
+O Worker exige o secret `SESSION_SECRET`. Configure-o como secret no ambiente Cloudflare, nunca dentro do HTML ou em arquivo público. Não há CAPTCHA, Turnstile nem limite geral por IP. O login bloqueia a conta após 10 senhas incorretas por 15 minutos; a alteração de senha também limita 10 tentativas por conta em 15 minutos.
 
 ## Banco de dados
 
