@@ -303,7 +303,7 @@ async function route(req,env){
  if((path==='/api/auth/register'||path==='/api/auth/login')&&method==='POST'){
   const b=await body(req);if(!env.SESSION_SECRET)return err('Login ainda não configurado.',503);
   const username=String(b.username||'').trim().toLowerCase(), password=String(b.password||'');
-  // Sem CAPTCHA nem bloqueio por IP: a proteção de senha é aplicada por conta abaixo.
+  // Sem CAPTCHA; limites por IP e por usuário reduzem tentativas automatizadas.
   if(!/^[a-z0-9._-]{3,30}$/.test(username))return err('O usuário deve ter de 3 a 30 caracteres: letras sem acento, números, ponto, hífen ou _.');
   if(password.length<8||password.length>128)return err('A senha deve ter de 8 a 128 caracteres.');
   const ip=req.headers.get('CF-Connecting-IP');if(ip){const ipKey=await sha256('auth-ip:'+ip);if(await bumpAuthRateLimit(env,ipKey,120))return err('Muitas tentativas a partir desta rede. Aguarde 15 minutos.',429);}
