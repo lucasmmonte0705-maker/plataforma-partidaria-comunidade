@@ -575,6 +575,7 @@ async function route(req,env){
  if(path==='/api/test-profiles'&&method==='GET'){
   const {response,user}=await requireAdmin(req,env);if(response)return response;
   if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
+  await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE owner_user_id=? AND active=1 AND julianday(created_at)<julianday('now','-12 hours')").bind(now(),user.id).run();
   const {results}=await env.DB.prepare("SELECT a.slot,a.username,u.display_name,EXISTS(SELECT 1 FROM test_profile_sessions s WHERE s.test_user_id=a.user_id AND s.active=1) AS active FROM test_profile_accounts a JOIN users u ON u.id=a.user_id WHERE a.owner_user_id=? ORDER BY a.slot").bind(user.id).all();
   return json({profiles:results});
  }
