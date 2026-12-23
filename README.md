@@ -42,7 +42,7 @@ Com Wrangler, a aplicação das migrações remotas é feita por:
 npx wrangler d1 migrations apply comunidade-db --remote
 ```
 
-A migração `0023_party_candidacy_votes.sql` cria as votações partidárias de candidaturas. Em banco existente, faça backup e execute o workflow **Aplicar atualização do banco (0023)** em GitHub → Actions, informando `APLICAR-BANCO-0023`. Não execute `setup-d1.sql` no banco existente. O diagnóstico administrativo do site também confere tabelas e colunas esperadas. Se ele indicar itens pendentes, não tente corrigir apagando ou recriando o banco.
+A migração `0023_party_candidacy_votes.sql` cria as votações partidárias de candidaturas. Em banco existente, faça backup e execute o workflow **Aplicar atualização do banco (0023)** em GitHub → Actions, informando `APLICAR-BANCO-0023`. Não execute `setup-d1.sql` no banco existente. A migração `0026_role_mandates_and_categories.sql` adiciona categorias visuais e datas de mandato ao histórico de cargos. Depois de fazer backup, execute o workflow **Aplicar mandatos e categorias de cargos (0026)** em GitHub → Actions, informando `APLICAR-0026`. O diagnóstico administrativo do site também confere tabelas e colunas esperadas. Se ele indicar itens pendentes, não tente corrigir apagando ou recriando o banco.
 
 ## Publicação
 
