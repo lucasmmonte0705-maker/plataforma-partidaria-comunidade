@@ -389,6 +389,8 @@ tr:last-child td{border-bottom:0}
 @media(max-width:650px){.election-card .result-box .tally-overview{padding:15px}.election-card .result-box .tally-overview-head{align-items:flex-start;flex-direction:column}.election-card .result-box .tally-overview h3{font-size:17px}.election-card .result-box .tally-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.election-card .result-box .tally-candidate-panel{padding:13px}}
 
 /* Painel estadual — boletim de apuração */
+.state-results-live.is-live{background:#f4d28c;color:#604315;border-color:transparent}.state-results-live.is-done{background:#d7eee4;color:#245c49;border-color:transparent}
+
 .state-map-results-layout .state-result-detail{padding:0;background:#fff;border:1px solid #dfe6ee;border-radius:14px;box-shadow:0 8px 24px rgba(20,42,66,.06);overflow:auto}
 .state-results-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px;background:linear-gradient(115deg,#142b46,#244d6d);color:#fff}
 .state-results-heading h4{margin:3px 0 0!important;color:#fff;font-size:21px!important;font-weight:800;letter-spacing:-.3px}
@@ -782,7 +784,7 @@ async function showResults(id,refreshControls=false){
   const majorityMode=d.target?.mode==='majority'&&Number(d.winnersCount||1)===1&&!d.partyResults?.length;
   const mathCandidates=candidates.map((c,i)=>{
    let mathStatus='';const other=candidates.filter(x=>(x.user_id||x.id)!==(c.user_id||c.id));
-   if(d.counting&&eligible!==null&&remaining>0){
+   if(d.counting&&remaining>0){
     const third=candidates[2],runner=other[0];
     if(majorityMode&&i===0&&Number(c.votes||0)>(Number(d.totalSelections||0)+remaining)/2)mathStatus='elected';
     else if(majorityMode&&i<2&&candidates.length>=3&&Number(c.votes||0)>Number(third?.votes||0)+remaining)mathStatus='runoff';
