@@ -54,6 +54,8 @@ async function currentUser(req,env){
    if(!owner||!['owner','admin'].includes(owner.role)||(owner.role!=='owner'&&owner.status!=='approved'))return null;
    const user=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.sub).first();
    if(!user||user.status!=='approved'||Number(p.ver||0)!==Number(user.session_version||0))return null;
+   // Perfis de teste nunca herdam privilégios globais de administração, mesmo que tenham sido promovidos antes desta correção.
+   user.role='member';user.is_admin=0;
    try{const stamp=now(),cutoff=new Date(Date.now()-300000).toISOString();await env.DB.prepare('UPDATE users SET last_seen_at=? WHERE id=? AND (last_seen_at IS NULL OR last_seen_at<?)').bind(stamp,p.sub,cutoff).run();}catch{}
    return user;
   }
