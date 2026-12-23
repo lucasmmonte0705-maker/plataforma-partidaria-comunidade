@@ -593,6 +593,20 @@ async function route(req,env){
   const {results}=await env.DB.prepare("SELECT a.slot,a.username,u.display_name,EXISTS(SELECT 1 FROM test_profile_sessions s WHERE s.test_user_id=a.user_id AND s.active=1) AS active FROM test_profile_accounts a JOIN users u ON u.id=a.user_id WHERE a.owner_user_id=? ORDER BY a.slot").bind(user.id).all();
   return json({profiles:results});
  }
+ if(path==='/api/test-profiles/resume'&&method==='POST'){
+  const {response,user}=await requireAdmin(req,env);if(response)return response;
+  if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
+  const b=await body(req),slot=Number(b.slot);if(!Number.isInteger(slot)||slot<1||slot>3)return err('Aba inválida.');
+  const session=await env.DB.prepare("SELECT id,test_user_id,slot FROM test_profile_sessions WHERE owner_user_id=? AND slot=? AND active=1 ORDER BY created_at DESC LIMIT 1").bind(user.id,slot).first();
+  if(!session)return err('Não existe uma sessão ativa para este perfil. Atualize a lista e tente abrir novamente.',404);
+  const account=await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(session.test_user_id).first();
+  if(!account||account.status!=='approved')return err('A conta deste perfil não está ativa.',409);
+  const payload=btoa(unescape(encodeURIComponent(JSON.stringify({sub:account.id,owner:user.id,testSession:session.id,ver:Number(account.session_version||0),exp:Date.now()+365*24*60*60*1000})))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+  const token=payload+'.'+await sign(payload,env.SESSION_SECRET);
+  await env.DB.prepare('UPDATE test_profile_sessions SET token_hash=? WHERE id=? AND owner_user_id=? AND active=1').bind(await sha256(token),session.id,user.id).run();
+  return json({ok:true,token,sessionId:session.id,slot,username:account.display_name,ownerId:user.id,profile:safeUser(account)});
+ }
+ 
  if(path==='/api/test-profiles/open'&&method==='POST'){
   const {response,user}=await requireAdmin(req,env);if(response)return response;
   if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
