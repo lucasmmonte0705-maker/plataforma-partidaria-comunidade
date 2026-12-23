@@ -778,7 +778,7 @@ async function showResults(id,refreshControls=false){
   const d=await api(`/public/elections/${id}/results`);if(!root.isConnected||root._resultRequestToken!==requestToken)return;root._electionResultData=d;
   const candidates=[...(d.candidates||[])].sort((a,b)=>Number(b.votes||0)-Number(a.votes||0));
   const eligible=d.eligibleVoters!==null&&d.eligibleVoters!==undefined?Number(d.eligibleVoters):null;
-  const remaining=d.counting&&eligible!==null?Math.max(0,eligible-Number(d.totalVotes||0)):0;
+  const remaining=d.counting?Math.max(0,Number(d.totalBallots??d.totalVotes??0)-Number(d.totalVotes||0)):0;
   const majorityMode=d.target?.mode==='majority'&&Number(d.winnersCount||1)===1&&!d.partyResults?.length;
   const mathCandidates=candidates.map((c,i)=>{
    let mathStatus='';const other=candidates.filter(x=>(x.user_id||x.id)!==(c.user_id||c.id));
