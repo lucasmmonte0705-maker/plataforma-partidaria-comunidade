@@ -302,17 +302,17 @@ async function route(req,env){
    const coalitionLabel=g.parties.map(p=>String(p.name||'').trim()).filter(Boolean).join('-')||g.name||'Legenda';
    for(const c of g.candidates){c.legendVotesAllocated=0;c.legendLabel=coalitionLabel;}
    const addLegend=(candidate,amount)=>{if(!candidate||amount<=0)return;candidate.legendVotesAllocated=Number(candidate.legendVotesAllocated||0)+amount;candidate.votes=Number(candidate.votes||0)+amount;remaining-=amount;};
+   const promoted=new Set();
    while(remaining>0&&g.candidates.length){
     const ranked=g.candidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
-    const electedIds=new Set(ranked.slice(0,g.seats).map(c=>c.id));
-    const outside=ranked.filter(c=>!electedIds.has(c.id));
+    const outside=ranked.slice(g.seats).filter(c=>!promoted.has(c.id));
     if(g.seats>0&&outside.length){
      const target=outside[0],cutoff=Number(ranked[Math.min(g.seats,ranked.length)-1]?.votes||0);
      const needed=Math.max(1,cutoff-Number(target.votes||0)+1);
-     addLegend(target,Math.min(remaining,needed));
+     promoted.add(target.id);addLegend(target,Math.min(remaining,needed));
     }else{
      const target=g.seats>0
-      ?ranked.slice(0,g.seats).sort((x,y)=>Number(x.votes||0)-Number(y.votes||0))[0]
+      ?ranked.slice(0,g.seats).sort((x,y)=>Number(x.votes||0)-Number(y.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0]
       :ranked[0];
      addLegend(target,remaining);
     }
