@@ -1014,7 +1014,8 @@ function openLogin(){
   if(mode==='register')Object.assign(payload,{name:value('name'),uf:value('uf'),partyId:value('partyId'),ideology:value('ideology'),avatarUrl:value('avatarUrl'),youtubeChannel:value('youtubeChannel')});
   const r=await api('/auth/'+mode,{method:'POST',body:JSON.stringify(payload)});
   state.user=r.user;f.reset();d.close();syncUser();loadElections();loadHomeElections();
-  toast(mode==='register'?'Pedido de cadastro enviado para análise. Seu perfil ficará pendente até a aprovação administrativa.':'Login concluído.');
+  if(mode==='login'&&r.needsProfile){showPage('perfil');loadParties();toast('Esta conta foi criada anteriormente. Complete o perfil para enviar o pedido.');}
+  else toast(mode==='register'?'Pedido de cadastro enviado para análise. Seu perfil ficará pendente até a aprovação administrativa.':'Login concluído.');
  }catch(x){box.textContent=x.message;}
  finally{buttons.forEach(b=>b.disabled=false);}
  };}
