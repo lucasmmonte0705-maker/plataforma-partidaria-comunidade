@@ -450,7 +450,7 @@ function openCustomSimulationBuilder(){
  modal('Nova simulação personalizada',body);
 }
 function startCustomSimulationFromForm(form){
- const data=new FormData(form),title=String(data.get('title')||'Simulação personalizada').trim(),candidateLines=String(data.get('candidates')||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),coalitionLines=String(data.get('coalitions')||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),error=form.querySelector('#customSimError');
+ const data=new FormData(form),title=String(data.get('title')||'Simulação personalizada').trim(),candidateLines=String(data.get('candidates')||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),coalitionLines=String(data.get('coalitions')||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),error=form.querySelector('#customSimError');
  const candidates=[],parties=new Map();
  for(const [i,line] of candidateLines.entries()){
   const parts=line.split('|').map(x=>x.trim()),name=parts[0],partyName=parts[1]||'Sem partido',acronym=(parts[2]||partyName.replace(/[^A-Za-zÀ-ÿ0-9]/g,'').slice(0,8)||'SP').toUpperCase();
