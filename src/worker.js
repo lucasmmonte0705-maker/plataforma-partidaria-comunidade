@@ -34,8 +34,8 @@ async function makeSession(user,env){
 async function syncMandateStaffRoles(env){
  if(!await tableExists(env,'profile_role_history')||!await columnExists(env,'profile_role_history','mandate_start_at')||!await columnExists(env,'profile_role_history','is_vice'))return;
  await env.DB.prepare("UPDATE profile_role_history SET ended_at=mandate_end_at,end_reason='Fim do mandato' WHERE source='election' AND COALESCE(is_vice,0)=0 AND role_type IN ('administrator','moderator') AND ended_at IS NULL AND mandate_end_at IS NOT NULL AND julianday(mandate_end_at)<=julianday('now')").run();
- await env.DB.prepare("UPDATE users SET role=CASE WHEN EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type='administrator' AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) THEN 'admin' ELSE 'moderator' END,is_admin=CASE WHEN EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type='administrator' AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) THEN 1 ELSE 0 END WHERE role IN ('member','admin','moderator') AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='staff' AND h.ended_at IS NULL) AND EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator') AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now')))").run();
- await env.DB.prepare("UPDATE users SET role='member',is_admin=0 WHERE role IN ('admin','moderator') AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='staff' AND h.ended_at IS NULL) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator') AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) AND EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator'))").run();
+ await env.DB.prepare("UPDATE users SET role=CASE WHEN EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type='administrator' AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) THEN 'admin' ELSE 'moderator' END,is_admin=CASE WHEN EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type='administrator' AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) THEN 1 ELSE 0 END WHERE role IN ('member','admin','moderator') AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='staff' AND h.ended_at IS NULL) AND EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator') AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now')))").run();
+ await env.DB.prepare("UPDATE users SET role='member',is_admin=0 WHERE role IN ('admin','moderator') AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='staff' AND h.ended_at IS NULL) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator') AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) AND EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator'))").run();
 }
 async function currentUser(req,env){
  const testToken=req.headers.get('x-test-profile-session');
@@ -109,8 +109,8 @@ async function ensureElectionHistory(env,election,rules,winners){
     if(!existingVice)await env.DB.prepare("INSERT INTO profile_role_history(id,user_id,election_id,role_title,role_type,role_category,mandate_start_at,mandate_end_at,is_minor,source,is_vice,principal_user_id) VALUES(?,?,?,?,?,?,?,?,?,'election',1,?)").bind(id(),coalition.vice_user_id,election.id,title,rules.roleType,category,mandateStart,mandateEnd,minor?1:0,c.user_id).run();
    }
   }
-  if(rules.roleType==='administrator'&&(!mandateStart||Date.parse(mandateStart)<=Date.now()))await env.DB.prepare("UPDATE users SET role='admin',is_admin=1 WHERE id=? AND role<>'owner'").bind(c.user_id).run();
-  if(rules.roleType==='moderator'&&(!mandateStart||Date.parse(mandateStart)<=Date.now()))await env.DB.prepare("UPDATE users SET role='moderator',is_admin=0 WHERE id=? AND role NOT IN ('owner','admin')").bind(c.user_id).run();
+  if(rules.roleType==='administrator'&&(!mandateStart||Date.parse(mandateStart)<=Date.now()))await env.DB.prepare("UPDATE users SET role='admin',is_admin=1 WHERE id=? AND role<>'owner' AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id)").bind(c.user_id).run();
+  if(rules.roleType==='moderator'&&(!mandateStart||Date.parse(mandateStart)<=Date.now()))await env.DB.prepare("UPDATE users SET role='moderator',is_admin=0 WHERE id=? AND role NOT IN ('owner','admin') AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id)").bind(c.user_id).run();
  }
 }
 async function promoteMandateVice(env,principalUserId,role){
@@ -119,8 +119,8 @@ async function promoteMandateVice(env,principalUserId,role){
  if(!vice)return false;
  await env.DB.prepare("UPDATE profile_role_history SET is_vice=0,principal_user_id=NULL,succeeded_at=? WHERE id=? AND is_vice=1 AND ended_at IS NULL").bind(now(),vice.id).run();
  await env.DB.prepare("UPDATE mandate_action_requests SET status='cancelled',decision_note='O titular deixou o mandato; o vice assumiu.' WHERE role_history_id=? AND status='pending'").bind(vice.id).run().catch(()=>{});
- if(vice.role_type==='administrator')await env.DB.prepare("UPDATE users SET role='admin',is_admin=1 WHERE id=? AND role<>'owner'").bind(vice.user_id).run();
- if(vice.role_type==='moderator')await env.DB.prepare("UPDATE users SET role='moderator',is_admin=0 WHERE id=? AND role NOT IN ('owner','admin')").bind(vice.user_id).run();
+ if(vice.role_type==='administrator')await env.DB.prepare("UPDATE users SET role='admin',is_admin=1 WHERE id=? AND role<>'owner' AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id)").bind(vice.user_id).run();
+ if(vice.role_type==='moderator')await env.DB.prepare("UPDATE users SET role='moderator',is_admin=0 WHERE id=? AND role NOT IN ('owner','admin') AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id)").bind(vice.user_id).run();
  await audit(env,principalUserId,'mandate_succession','role',role.id,{successorUserId:vice.user_id,electionId:role.election_id});
  return true;
 }
@@ -145,6 +145,16 @@ async function applyStaffMotion(env,motion,actor){
 async function finishRoleResignation(env,user,role,reason='Renúncia voluntária'){
  await env.DB.prepare("UPDATE profile_role_history SET ended_at=CURRENT_TIMESTAMP,end_reason=? WHERE id=? AND user_id=? AND ended_at IS NULL").bind(reason,role.id,user.id).run();
  await promoteMandateVice(env,user.id,role);
+}
+async function expireStaleTestProfiles(env,ownerId){
+ const stale=await env.DB.prepare("SELECT id,test_user_id,slot FROM test_profile_sessions WHERE owner_user_id=? AND active=1 AND julianday(created_at)<julianday('now','-12 hours')").bind(ownerId).all();
+ for(const session of stale.results||[]){
+  await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE id=? AND active=1").bind(now(),session.id).run();
+  await env.DB.prepare("UPDATE users SET status='rejected',role='member',is_admin=0,session_version=COALESCE(session_version,0)+1 WHERE id=?").bind(session.test_user_id).run();
+  if(await tableExists(env,'profile_role_history'))await env.DB.prepare("UPDATE profile_role_history SET ended_at=?,end_reason='Sessão de teste expirada' WHERE user_id=? AND ended_at IS NULL").bind(now(),session.test_user_id).run();
+  if(await tableExists(env,'party_memberships'))await env.DB.prepare("UPDATE party_memberships SET status='ended',role='member' WHERE user_id=? AND status IN ('active','pending')").bind(session.test_user_id).run();
+  await audit(env,ownerId,'test_profile_expired','user',session.test_user_id,{slot:session.slot});
+ }
 }
 async function route(req,env){
  const url=new URL(req.url), path=url.pathname, method=req.method;
@@ -575,7 +585,7 @@ async function route(req,env){
  if(path==='/api/test-profiles'&&method==='GET'){
   const {response,user}=await requireAdmin(req,env);if(response)return response;
   if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
-  await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE owner_user_id=? AND active=1 AND julianday(created_at)<julianday('now','-12 hours')").bind(now(),user.id).run();
+  await expireStaleTestProfiles(env,user.id);
   const {results}=await env.DB.prepare("SELECT a.slot,a.username,u.display_name,EXISTS(SELECT 1 FROM test_profile_sessions s WHERE s.test_user_id=a.user_id AND s.active=1) AS active FROM test_profile_accounts a JOIN users u ON u.id=a.user_id WHERE a.owner_user_id=? ORDER BY a.slot").bind(user.id).all();
   return json({profiles:results});
  }
@@ -583,7 +593,7 @@ async function route(req,env){
   const {response,user}=await requireAdmin(req,env);if(response)return response;
   if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
   const b=await body(req),slot=Number(b.slot);if(!Number.isInteger(slot)||slot<1||slot>3)return err('Aba inválida.');
-  await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE owner_user_id=? AND active=1 AND julianday(created_at)<julianday('now','-12 hours')").bind(now(),user.id).run();
+  await expireStaleTestProfiles(env,user.id);
   const sameSlot=await env.DB.prepare("SELECT id FROM test_profile_sessions WHERE owner_user_id=? AND slot=? AND active=1").bind(user.id,slot).first();if(sameSlot)return err('Esta aba já está aberta em outra sessão. Feche-a antes de abrir novamente.',409);
   const active=await env.DB.prepare("SELECT id FROM test_profile_sessions WHERE owner_user_id=? AND active=1").bind(user.id).all();if((active.results||[]).length>=3)return err('Você já está usando as três abas de teste.');
   const existing=await env.DB.prepare('SELECT a.user_id,a.username FROM test_profile_accounts a WHERE a.owner_user_id=? AND a.slot=?').bind(user.id,slot).first();
