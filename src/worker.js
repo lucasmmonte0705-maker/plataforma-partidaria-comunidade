@@ -275,9 +275,9 @@ async function route(req,env){
  if(path==='/api/mandate/requests'&&method==='POST'){
   const {response,user}=await requireApproved(req,env);if(response)return response;
   if(!await tableExists(env,'mandate_action_requests')||!await columnExists(env,'profile_role_history','is_vice'))return err('A atualização 0027 do banco ainda não foi aplicada.',503);
+  const b=await body(req),title=String(b.title||'').trim(),details=String(b.details||'').trim();
   const role=await env.DB.prepare("SELECT h.id,h.election_id,h.role_title,h.principal_user_id,e.title AS election_title FROM profile_role_history h JOIN elections e ON e.id=h.election_id WHERE h.id=? AND h.user_id=? AND h.source='election' AND h.is_vice=1 AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))").bind(String(b.roleHistoryId||''),user.id).first();
   if(!role||!role.principal_user_id)return err('Você não possui um mandato ativo como vice.',403);
-  const b=await body(req),title=String(b.title||'').trim(),details=String(b.details||'').trim();
   if(title.length<4||title.length>140||details.length>3000)return err('Informe um título de 4 a 140 caracteres e detalhes de até 3.000 caracteres.');
   const principal=await env.DB.prepare("SELECT id FROM profile_role_history WHERE user_id=? AND election_id=? AND role_title=? AND role_type=(SELECT role_type FROM profile_role_history WHERE id=?) AND ended_at IS NULL AND COALESCE(is_vice,0)=0").bind(role.principal_user_id,role.election_id,role.role_title,role.id).first();
   if(!principal)return err('O titular não ocupa mais este mandato. Atualize a página.',409);
