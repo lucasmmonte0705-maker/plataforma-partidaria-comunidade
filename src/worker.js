@@ -559,9 +559,26 @@ async function route(req,env){
   const key='local:'+username,accountLimitKey=await sha256('auth-account:'+username);if(await bumpAuthRateLimit(env,accountLimitKey,10))return err('Muitas tentativas para este usuário. Aguarde 15 minutos.',429);let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(key).first();
   if(path==='/api/auth/register'){
    if(u)return err('Esse nome de usuário já existe.',409);
-   const salt=hex(crypto.getRandomValues(new Uint8Array(16)));const uid=id();
-   try{await env.DB.prepare('INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin,password_hash,password_salt) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(uid,key,username,username,'CE','',code(),'profile_incomplete',0,await hashPassword(password,salt),salt).run();}catch(e){console.error('Falha ao criar conta:',e);return err('Não foi possível concluir o cadastro por um erro interno. Tente novamente em instantes.',500);}
+   const name=String(b.name||'').trim().slice(0,80),uf=String(b.uf||'').trim();
+   if(!name||!UFS.has(uf))return err('Informe seu nome público e selecione sua UF.');
+   const ideology=String(b.ideology||'').trim().slice(0,40)||null;
+   const avatar=String(b.avatarUrl||'').trim();
+   if(avatar&&(avatar.length>500||!/^https:\/\/[^\s'"()\\<>]+$/i.test(avatar)))return err('A imagem precisa ser um link HTTPS válido.');
+   const youtube=String(b.youtubeChannel||'').trim().replace(/\/+$/,'');
+   if(youtube&&!/^https:\/\/(www\.)?(youtube\.com|m\.youtube\.com)\//i.test(youtube)&&!/^@[\w.-]{3,}$/i.test(youtube))return err('Informe um link válido do YouTube ou @identificador.');
+   const channelKey=v=>String(v||'').toLowerCase().replace(/^https:\/\/(www\.|m\.)?youtube\.com\//,'').replace(/[?#].*$/,'').replace(/\/+$/,'');
+   if(youtube){const {results:others}=await env.DB.prepare("SELECT youtube_channel FROM users WHERE status<>'rejected'").all();if(others.some(o=>o.youtube_channel&&channelKey(o.youtube_channel)===channelKey(youtube)))return err('Esse canal do YouTube já está em outro perfil.',409);}
+   const partyId=String(b.partyId||'').trim();
+   if(partyId&&!await env.DB.prepare('SELECT id FROM parties WHERE id=?').bind(partyId).first())return err('O partido selecionado não está disponível. Atualize a página e tente novamente.');
+   const salt=hex(crypto.getRandomValues(new Uint8Array(16))),uid=id();
+   try{
+    const passwordHash=await hashPassword(password,salt);
+    const statements=[env.DB.prepare('INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin,password_hash,password_salt,ideology,avatar_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uid,key,username,name,uf,youtube,code(),'pending',0,passwordHash,salt,ideology,avatar||null)];
+    if(partyId)statements.push(env.DB.prepare("INSERT INTO party_memberships(id,party_id,user_id,status) VALUES(?,?,?,'pending') ON CONFLICT(party_id,user_id) DO UPDATE SET status='pending',role='member',requested_at=CURRENT_TIMESTAMP,decided_at=NULL,decided_by=NULL WHERE party_memberships.status IN ('ended','rejected')").bind(id(),partyId,uid));
+    await env.DB.batch(statements);
+   }catch(e){console.error('Falha ao criar conta completa:',e);return err('Não foi possível concluir o cadastro. Confira os dados e tente novamente.',500);}
    u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();
+   await audit(env,uid,'profile_submitted','user',uid,{registration:true});
   }else{
    if(u&&u.locked_until>Date.now())return err('Muitas tentativas. Aguarde 15 minutos.',429);
    if(!u||await hashPassword(password,u.password_salt)!==u.password_hash){
