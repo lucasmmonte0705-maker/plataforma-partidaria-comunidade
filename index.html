@@ -827,7 +827,7 @@ function openVoteSimulation(electionId,data){state.voteSimulationData=data;const
 async function showResults(id,refreshControls=false){
  const root=$(`#result-${id}`);if(!root)return;const requestToken=(root._resultRequestToken||0)+1;root._resultRequestToken=requestToken;if(root._resultTimer){clearTimeout(root._resultTimer);root._resultTimer=null;}
  try{
-  const d=await api(`/public/elections/${id}/results`);const mapEnabled=mapEnabled===true||d.voteMode==='map';if(!root.isConnected||root._resultRequestToken!==requestToken)return;root._electionResultData=d;
+  const d=await api(`/public/elections/${id}/results`);const mapEnabled=d.mapEnabled===true||d.voteMode==='map';if(!root.isConnected||root._resultRequestToken!==requestToken)return;root._electionResultData=d;
   const candidates=[...(d.candidates||[])].sort((a,b)=>Number(b.votes||0)-Number(a.votes||0));
   const eligible=d.eligibleVoters!==null&&d.eligibleVoters!==undefined?Number(d.eligibleVoters):null;
   const remaining=d.counting?Math.max(0,Number(d.totalBallots??d.totalVotes??0)-Number(d.totalVotes||0)):0;
