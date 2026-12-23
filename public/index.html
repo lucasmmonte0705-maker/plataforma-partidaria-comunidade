@@ -502,6 +502,7 @@ function createFictionalBallots(sim,userChoices,userVoteType='valid',userNullVot
  const userUF=state.user?.uf&&UFS.includes(state.user.uf)?state.user.uf:null;
  sim.ballots=[{number:1,uf:userUF,voteType:userVoteType,choices:userChoices.map(c=>({id:c.id,type:c.type,label:c.label})),nullVotes:userNullVotes,blankVotes:userBlankVotes,mine:true},...fake];
  sim.revealed=1;sim.startedAt=Date.now();sim.lastTickAt=sim.startedAt;sim.elapsedSimMs=0;sim.speed=sim.speed||1;sim.finished=false;sim.paused=false;
+ persistFiftySimulation(sim);
  renderFiftyVoteCount();
  startFiftySimulationTimer(sim);
 }
@@ -509,6 +510,14 @@ function pauseFiftySimulation(sim=state.activeFiftySimulation){
  if(!sim)return;
  if(sim.timer){const now=Date.now();if(sim.lastTickAt)sim.elapsedSimMs+=(now-sim.lastTickAt)*Number(sim.speed||1);clearInterval(sim.timer);sim.timer=null;}
  sim.paused=true;
+ persistFiftySimulation(sim);
+}
+function persistFiftySimulation(sim=state.activeFiftySimulation){
+ if(!sim)return;
+ try{sessionStorage.setItem('activeFiftySimulation',JSON.stringify({electionId:sim.electionId,title:sim.title,candidates:sim.candidates,rules:sim.rules,max:sim.max,pool:sim.pool,allowLegend:sim.allowLegend,coalitions:sim.coalitions,ballots:sim.ballots,revealed:sim.revealed,elapsedSimMs:sim.elapsedSimMs,speed:sim.speed,durationMs:sim.durationMs,finished:sim.finished,election:sim.election,paused:true}));}catch(e){}
+}
+function restoreFiftySimulation(){
+ try{const raw=sessionStorage.getItem('activeFiftySimulation');if(!raw)return;const saved=JSON.parse(raw);if(!saved?.electionId||!Array.isArray(saved.ballots)||!Array.isArray(saved.candidates))return;state.activeFiftySimulation={...saved,timer:null,lastTickAt:null,paused:true};}catch(e){}
 }
 function startFiftySimulationTimer(sim){
  if(!sim||sim.finished||sim.timer)return;
@@ -517,7 +526,7 @@ function startFiftySimulationTimer(sim){
   if(state.activeFiftySimulation!==sim||sim.paused){clearInterval(sim.timer);sim.timer=null;return;}
   const tickNow=Date.now();sim.elapsedSimMs+=(tickNow-sim.lastTickAt)*Number(sim.speed||1);sim.lastTickAt=tickNow;
   const next=Math.max(sim.revealed,Math.min(50,1+Math.floor((sim.elapsedSimMs/sim.durationMs)*49)));
-  if(next!==sim.revealed){sim.revealed=next;sim.finished=next>=50;renderFiftyVoteCount();}
+  if(next!==sim.revealed){sim.revealed=next;sim.finished=next>=50;persistFiftySimulation(sim);renderFiftyVoteCount();}
   if(next>=50){clearInterval(sim.timer);sim.timer=null;sim.paused=false;}
  },250);
 }
@@ -723,6 +732,7 @@ document.addEventListener('submit',async e=>{
  if(e.target.id==='officialSendForm'){e.preventDefault();const b=Object.fromEntries(new FormData(e.target));try{const d=await api('/admin/system-messages',{method:'POST',body:JSON.stringify(b)});toast(d.message);e.target.reset();loadOfficialCenter();}catch(x){toast(x.message)}}
  if(e.target.id==='staffMotionForm'){e.preventDefault();const b=Object.fromEntries(new FormData(e.target));try{const d=await api('/staff/motions',{method:'POST',body:JSON.stringify(b)});toast(d.message);e.target.reset();loadOfficialCenter();}catch(x){toast(x.message)}}
 });
+restoreFiftySimulation();
 api('/public/summary').then(d=>{$('#statParties').textContent=d.parties;$('#statElections').textContent=d.elections;$('#statUsers').textContent=d.approvedUsers}).catch(()=>{});init();
 
 </script></body></html>
