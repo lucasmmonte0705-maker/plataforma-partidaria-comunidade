@@ -856,6 +856,10 @@ async function showResults(id,refreshControls=false){
    set('[data-live-summary]',summary);set('[data-live-candidates]',candidateBlock);set('[data-live-coalitions]',coalitionBlock);set('[data-live-winner]',winnerBlock);
    if(refreshControls){set('[data-live-transfers]',transferBlock);}
    if(d.voteMode==='public')set('[data-live-voters]',voters);
+   // Mantém a área do mapa sincronizada caso a tela de resultados seja atualizada
+   // e o bloco tenha sido removido/recriado durante uma atualização parcial.
+   if(d.mapEnabled&&!root.querySelector('#electionBrazilMap'))set('[data-live-map]',mapHtml);
+   else if(!d.mapEnabled&&root.querySelector('.election-map-panel'))set('[data-live-map]','');
   }
   if(d.mapEnabled){try{
    const box=$('#electionBrazilMap');if(!box)throw new Error('Área do mapa indisponível');
