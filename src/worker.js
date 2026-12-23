@@ -582,6 +582,8 @@ async function route(req,env){
   const {response,user}=await requireAdmin(req,env);if(response)return response;
   if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
   const b=await body(req),slot=Number(b.slot);if(!Number.isInteger(slot)||slot<1||slot>3)return err('Aba inválida.');
+  await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE owner_user_id=? AND active=1 AND julianday(created_at)<julianday('now','-12 hours')").bind(now(),user.id).run();
+  const sameSlot=await env.DB.prepare("SELECT id FROM test_profile_sessions WHERE owner_user_id=? AND slot=? AND active=1").bind(user.id,slot).first();if(sameSlot)return err('Esta aba já está aberta em outra sessão. Feche-a antes de abrir novamente.',409);
   const active=await env.DB.prepare("SELECT id FROM test_profile_sessions WHERE owner_user_id=? AND active=1").bind(user.id).all();if((active.results||[]).length>=3)return err('Você já está usando as três abas de teste.');
   const existing=await env.DB.prepare('SELECT a.user_id,a.username FROM test_profile_accounts a WHERE a.owner_user_id=? AND a.slot=?').bind(user.id,slot).first();
   let account=existing?await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(existing.user_id).first():null;
