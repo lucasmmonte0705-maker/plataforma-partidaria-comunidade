@@ -605,8 +605,8 @@ function startFiftySimulationTimer(sim){
   if(state.activeFiftySimulation!==sim||sim.paused){clearInterval(sim.timer);sim.timer=null;return;}
   const tickNow=Date.now();sim.elapsedSimMs+=(tickNow-sim.lastTickAt)*Number(sim.speed||1);sim.lastTickAt=tickNow;
   const batchSize=Math.max(1,Math.ceil((Number(sim.totalVoters)||50)/50)),stage=Math.min(50,Math.floor((sim.elapsedSimMs/sim.durationMs)*50)),next=Math.max(sim.revealed,Math.min(sim.totalVoters,1+stage*batchSize));
-  if(next!==sim.revealed){sim.revealed=next;sim.finished=next>=50;persistFiftySimulation(sim);renderFiftyVoteCount();}
-  if(next>=50){clearInterval(sim.timer);sim.timer=null;sim.paused=false;}
+  if(next!==sim.revealed){sim.revealed=next;sim.finished=next>=sim.totalVoters;persistFiftySimulation(sim);renderFiftyVoteCount();}
+  if(next>=sim.totalVoters){clearInterval(sim.timer);sim.timer=null;sim.paused=false;}
  },250);
 }
 function resumeFiftySimulation(){
