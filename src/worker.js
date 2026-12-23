@@ -755,8 +755,8 @@ async function snapshotOpenElectionElectorates(env){
  for(const election of results||[])try{await snapshotElectionElectorate(env,election);}catch(error){console.error('Falha ao registrar eleitorado da eleição',election.id,error?.stack||error);}
 }
 async function closeExpiredGeneralElections(env){
- const {results:elections}=await env.DB.prepare("SELECT id,title FROM elections WHERE election_type='general' AND status NOT IN ('closed','cancelled','draft') AND julianday(ends_at)<=julianday('now')").all();
- for(const e of elections){try{await env.DB.prepare("UPDATE elections SET status='closed' WHERE id=? AND status NOT IN ('closed','cancelled','draft')").bind(e.id).run();await audit(env,null,'general_election_closed','election',e.id,{title:e.title});}catch(error){console.error('Falha ao encerrar eleição geral',e.id,error?.stack||error);}}
+ const {results:elections}=await env.DB.prepare("SELECT id,title FROM elections WHERE election_type='general' AND status NOT IN ('closed','cancelled','draft') AND julianday(COALESCE(results_at,ends_at))+(COALESCE(reveal_minutes,0)/1440.0)<=julianday('now')").all();
+ for(const e of elections){try{await env.DB.prepare("UPDATE elections SET status='closed' WHERE id=? AND status NOT IN ('closed','cancelled','draft') AND julianday(COALESCE(results_at,ends_at))+(COALESCE(reveal_minutes,0)/1440.0)<=julianday('now')").bind(e.id).run();await audit(env,null,'general_election_closed','election',e.id,{title:e.title});}catch(error){console.error('Falha ao encerrar eleição geral',e.id,error?.stack||error);}}
 }
 function withSecurityHeaders(response){
  const headers=new Headers(response.headers);
