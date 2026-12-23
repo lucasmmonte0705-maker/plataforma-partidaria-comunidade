@@ -38,10 +38,31 @@ async function syncMandateStaffRoles(env){
  await env.DB.prepare("UPDATE users SET role='member',is_admin=0 WHERE role IN ('admin','moderator') AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='staff' AND h.ended_at IS NULL) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator') AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) AND EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator'))").run();
 }
 async function currentUser(req,env){
- const token=(req.headers.get('cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('session='))?.slice(8);
+ const testToken=req.headers.get('x-test-profile-session');
+ const cookieToken=(req.headers.get('cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('session='))?.slice(8);
+ const token=testToken||cookieToken;
  if(!token||!env.SESSION_SECRET)return null;
- const [payload,sig]=token.split('.'); if(!payload||!sig||await sign(payload,env.SESSION_SECRET)!==sig)return null;
- try{const p=JSON.parse(decodeURIComponent(escape(atob(payload.replace(/-/g,'+').replace(/_/g,'/')))));if(p.exp<Date.now())return null;try{await syncMandateStaffRoles(env);}catch(e){console.error('Falha ao sincronizar mandatos:',e);}const user=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.sub).first();if(!user||Number(p.ver||0)!==Number(user.session_version||0))return null;try{const stamp=now(),cutoff=new Date(Date.now()-300000).toISOString();await env.DB.prepare('UPDATE users SET last_seen_at=? WHERE id=? AND (last_seen_at IS NULL OR last_seen_at<?)').bind(stamp,p.sub,cutoff).run();}catch{}return user;}catch{return null;}
+ const [payload,sig]=token.split('.');if(!payload||!sig||await sign(payload,env.SESSION_SECRET)!==sig)return null;
+ try{
+  const p=JSON.parse(decodeURIComponent(escape(atob(payload.replace(/-/g,'+').replace(/_/g,'/')))));
+  if(p.exp<Date.now())return null;
+  if(p.testSession){
+   if(!await tableExists(env,'test_profile_sessions'))return null;
+   const session=await env.DB.prepare("SELECT * FROM test_profile_sessions WHERE id=? AND owner_user_id=? AND test_user_id=? AND active=1 AND token_hash=?").bind(p.testSession,p.owner,p.sub,await sha256(token)).first();
+   if(!session)return null;
+   const owner=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=?").bind(p.owner).first();
+   if(!owner||!['owner','admin'].includes(owner.role)||(owner.role!=='owner'&&owner.status!=='approved'))return null;
+   const user=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.sub).first();
+   if(!user||user.status!=='approved'||Number(p.ver||0)!==Number(user.session_version||0))return null;
+   try{const stamp=now(),cutoff=new Date(Date.now()-300000).toISOString();await env.DB.prepare('UPDATE users SET last_seen_at=? WHERE id=? AND (last_seen_at IS NULL OR last_seen_at<?)').bind(stamp,p.sub,cutoff).run();}catch{}
+   return user;
+  }
+  try{await syncMandateStaffRoles(env);}catch(e){console.error('Falha ao sincronizar mandatos:',e);}
+  const user=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.sub).first();
+  if(!user||Number(p.ver||0)!==Number(user.session_version||0))return null;
+  try{const stamp=now(),cutoff=new Date(Date.now()-300000).toISOString();await env.DB.prepare('UPDATE users SET last_seen_at=? WHERE id=? AND (last_seen_at IS NULL OR last_seen_at<?)').bind(stamp,p.sub,cutoff).run();}catch{}
+  return user;
+ }catch{return null;}
 }
 const safeUser = u => ({id:u.id,email:u.email,name:u.display_name,uf:u.uf,ideology:u.ideology,avatarUrl:u.avatar_url,status:u.status,showLastSeen:Number(u.last_seen_public??1)!==0,reviewFlag:u.review_flag||'normal',bannedUntil:u.banned_until||null,banReason:u.ban_reason||null,role:roleOf(u),isAdmin:isAdminUser(u)&&(u.status==='approved'||roleOf(u)==='owner'),isOwner:roleOf(u)==='owner',pendingChanges:parseJson(u.pending_changes,null),youtubeChannel:u.youtube_channel});
 async function requireApproved(req,env){const u=await currentUser(req,env);if(!u)return {response:err('Faça login para continuar.',401)};if(activeBan(u))return {response:err('Sua conta está suspensa até '+(u.banned_until==='permanent'?'decisão administrativa':new Date(u.banned_until).toLocaleString('pt-BR'))+'.',403)};if(roleOf(u)!=='owner'&&u.status!=='approved')return {response:err('Seu perfil ainda não está aprovado.',403)};return {user:u};}
@@ -550,6 +571,53 @@ async function route(req,env){
   await audit(env,u.id,'password_changed','user',u.id,{allOtherSessionsRevoked:true});
   const cookie=await makeSession(updated,env);
   return json({ok:true,user:safeUser(updated),message:'Senha alterada. As outras sessões desta conta foram encerradas.'},200,{'set-cookie':'session='+cookie+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+Number(env.SESSION_DAYS||7)*86400});
+ }
+ if(path==='/api/test-profiles'&&method==='GET'){
+  const {response,user}=await requireAdmin(req,env);if(response)return response;
+  if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
+  const {results}=await env.DB.prepare("SELECT a.slot,a.username,u.display_name,EXISTS(SELECT 1 FROM test_profile_sessions s WHERE s.test_user_id=a.user_id AND s.active=1) AS active FROM test_profile_accounts a JOIN users u ON u.id=a.user_id WHERE a.owner_user_id=? ORDER BY a.slot").bind(user.id).all();
+  return json({profiles:results});
+ }
+ if(path==='/api/test-profiles/open'&&method==='POST'){
+  const {response,user}=await requireAdmin(req,env);if(response)return response;
+  if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
+  const b=await body(req),slot=Number(b.slot);if(!Number.isInteger(slot)||slot<1||slot>3)return err('Aba inválida.');
+  const active=await env.DB.prepare("SELECT id FROM test_profile_sessions WHERE owner_user_id=? AND active=1").bind(user.id).all();if((active.results||[]).length>=3)return err('Você já está usando as três abas de teste.');
+  const existing=await env.DB.prepare('SELECT a.user_id,a.username FROM test_profile_accounts a WHERE a.owner_user_id=? AND a.slot=?').bind(user.id,slot).first();
+  let account=existing?await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(existing.user_id).first():null;
+  if(!existing){
+   let suffix='';
+   if(user.role!=='owner'){
+    const admins=await env.DB.prepare("SELECT id FROM users WHERE role='admin' AND status='approved' ORDER BY created_at,id").all();
+    const idx=(admins.results||[]).findIndex(x=>x.id===user.id);if(idx<0)return err('Não foi possível identificar a posição deste administrador.',403);
+    let n=idx+1;while(n>0){n--;suffix=String.fromCharCode(65+n%26)+suffix;n=Math.floor(n/26);}
+   }
+   const username='perfildeteste'+slot+suffix,uid=id(),salt=hex(crypto.getRandomValues(new Uint8Array(16))),password=hex(crypto.getRandomValues(new Uint8Array(32)));
+   try{await env.DB.prepare("INSERT INTO users(id,google_sub,email,display_name,uf,youtube_channel,verification_code,status,is_admin,password_hash,password_salt) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(uid,'local:test-profile:'+user.id+':'+slot,username,username,'CE','',code(),'approved',0,await hashPassword(password,salt),salt).run();}catch(e){console.error(e);return err('Não foi possível criar o perfil de teste. Verifique se o nome já está ocupado.',409);}
+   await env.DB.prepare('INSERT INTO test_profile_accounts(owner_user_id,slot,user_id,username) VALUES(?,?,?,?)').bind(user.id,slot,uid,username).run();
+   account=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();
+  }else{
+   await env.DB.prepare("UPDATE users SET status='approved',role='member',is_admin=0,session_version=COALESCE(session_version,0)+1 WHERE id=?").bind(existing.user_id).run();
+   account=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(existing.user_id).first();
+  }
+  if(!account||account.status!=='approved')return err('O perfil de teste não pôde ser ativado.',500);
+  const sessionId=id(),payload=btoa(unescape(encodeURIComponent(JSON.stringify({sub:account.id,owner:user.id,testSession:sessionId,ver:Number(account.session_version||0),exp:Date.now()+12*60*60*1000})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const token=payload+'.'+await sign(payload,env.SESSION_SECRET);
+  await env.DB.prepare('INSERT INTO test_profile_sessions(id,owner_user_id,test_user_id,slot,token_hash,active) VALUES(?,?,?,?,?,1)').bind(sessionId,user.id,account.id,slot,await sha256(token)).run();
+  await audit(env,user.id,'test_profile_opened','user',account.id,{slot,username:account.display_name});
+  return json({ok:true,token,sessionId,profile:safeUser(account),slot,username:account.display_name});
+ }
+ if(path==='/api/test-profiles/close'&&method==='POST'){
+  const {response,user}=await requireAdmin(req,env);if(response)return response;
+  if(!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
+  const b=await body(req),sessionId=String(b.sessionId||'');if(!sessionId)return err('Sessão de teste inválida.');
+  const session=await env.DB.prepare('SELECT * FROM test_profile_sessions WHERE id=? AND owner_user_id=? AND active=1').bind(sessionId,user.id).first();if(!session)return json({ok:true});
+  await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE id=?").bind(now(),sessionId).run();
+  await env.DB.prepare("UPDATE users SET status='rejected',role='member',is_admin=0,session_version=COALESCE(session_version,0)+1 WHERE id=?").bind(session.test_user_id).run();
+  if(await tableExists(env,'profile_role_history'))await env.DB.prepare("UPDATE profile_role_history SET ended_at=?,end_reason='Perfil de teste fechado' WHERE user_id=? AND ended_at IS NULL").bind(now(),session.test_user_id).run();
+  if(await tableExists(env,'party_memberships'))await env.DB.prepare("UPDATE party_memberships SET status='ended',role='member' WHERE user_id=? AND status IN ('active','pending')").bind(session.test_user_id).run();
+  await audit(env,user.id,'test_profile_closed','user',session.test_user_id,{slot:session.slot});
+  return json({ok:true,message:'Perfil de teste desativado.'});
  }
  if(path==='/api/auth/me'&&method==='GET'){const u=await currentUser(req,env);return json({user:u?safeUser(u):null});}
  const deleteRoleHistory=path.match(/^\/api\/admin\/roles\/([^/]+)\/delete$/);if(deleteRoleHistory&&method==='POST'){const {response,user}=await requireAdmin(req,env);if(response)return response;if(!await tableExists(env,'profile_role_history'))return err('O histórico de cargos aguarda a atualização 0014 do banco.',503);const target=await env.DB.prepare('SELECT id,user_id,role_title,role_type,source FROM profile_role_history WHERE id=?').bind(deleteRoleHistory[1]).first();if(!target)return err('Registro de cargo não encontrado.',404);await env.DB.prepare('DELETE FROM profile_role_history WHERE id=?').bind(target.id).run();await audit(env,user.id,'role_history_entry_deleted','role',target.id,{targetUserId:target.user_id,title:target.role_title,roleType:target.role_type,source:target.source});return json({ok:true,message:'Registro removido do histórico. As permissões administrativas da conta não foram alteradas.'});}
