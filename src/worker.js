@@ -307,8 +307,14 @@ async function route(req,env){
    const entitled=groupRank.slice(0,g.seats);
    const target=entitled.filter(c=>!electedSet.has(c.id)).sort((a,b)=>Number(b.votes||0)-Number(a.votes||0)||String(a.display_name).localeCompare(String(b.display_name)))[0];
    if(!target)continue;
+   // Cede apenas o mínimo necessário para colocar o candidato elegível acima do corte geral.
    for(const donor of groupRank.slice(g.seats)){
-    const amount=Math.max(0,Math.floor(Number(donor.votes||0)));
+    const globalNow=candidates.slice().sort((a,b)=>Number(b.votes||0)-Number(a.votes||0)||String(a.display_name).localeCompare(String(b.display_name)));
+    const cutoffNow=Number(globalNow[Math.min(winnersCount,globalNow.length)-1]?.votes||0);
+    const needed=Math.max(0,cutoffNow-Number(target.votes||0)+1);
+    if(!needed)break;
+    const available=Math.max(0,Math.floor(Number(donor.votes||0)));
+    const amount=Math.min(needed,available);
     if(!amount)continue;
     donor.voluntaryVotes=Number(donor.voluntaryVotes??donor.votes??0);
     donor.votes=Math.max(0,Number(donor.votes||0)-amount);
