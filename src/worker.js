@@ -250,7 +250,8 @@ async function route(req,env){
  election_ballot_choices:['id','ballot_id','candidacy_id','created_at'],
  election_ballot_party_choices:['id','ballot_id','party_id','created_at'],
  party_requests:['id','user_id','name','acronym','description','logo_url','color_hex','status','created_at','decided_at','decided_by','created_party_id'],
- profile_role_history:['id','user_id','election_id','role_title','role_type','is_minor','source','started_at','ended_at','end_reason'],
+ profile_role_history:['id','user_id','election_id','role_title','role_type','is_minor','source','started_at','ended_at','end_reason','role_category','mandate_start_at','mandate_end_at','is_vice','principal_user_id','succeeded_at'],
+ mandate_action_requests:['id','role_history_id','election_id','vice_user_id','principal_user_id','title','details','status','decision_note','decided_at','created_at'],
  party_election_wins:['id','election_id','party_id','candidacy_id','user_id','created_at'],
  system_messages:['id','recipient_user_id','sender_user_id','sender_role','sender_label','subject','content','message_type','metadata_json','created_at','read_at'],
  staff_motions:['id','motion_type','target_user_id','candidacy_id','election_id','reason','created_by','status','deadline','created_at','decided_at','result_json'],
@@ -281,6 +282,7 @@ async function route(req,env){
   const principal=await env.DB.prepare("SELECT id FROM profile_role_history WHERE user_id=? AND election_id=? AND role_title=? AND role_type=(SELECT role_type FROM profile_role_history WHERE id=?) AND ended_at IS NULL AND COALESCE(is_vice,0)=0").bind(role.principal_user_id,role.election_id,role.role_title,role.id).first();
   if(!principal)return err('O titular não ocupa mais este mandato. Atualize a página.',409);
   const requestId=id();await env.DB.prepare("INSERT INTO mandate_action_requests(id,role_history_id,election_id,vice_user_id,principal_user_id,title,details) VALUES(?,?,?,?,?,?,?)").bind(requestId,role.id,role.election_id,user.id,role.principal_user_id,title,details).run();
+  await env.DB.prepare("INSERT INTO system_messages(id,recipient_user_id,sender_user_id,sender_role,sender_label,subject,content,message_type,metadata_json) VALUES(?,?,?,'member',?,? ,?,'mandate_request',?)").bind(id(),role.principal_user_id,user.id,user.display_name,'Novo pedido do vice: '+title,'O vice do seu mandato enviou uma proposta. Abra Mensagens oficiais para analisar.','mandate_request',JSON.stringify({requestId,electionId:role.election_id})).run();
   await audit(env,user.id,'mandate_action_requested','mandate_request',requestId,{principalUserId:role.principal_user_id,electionId:role.election_id});
   return json({ok:true,id:requestId,message:'Pedido enviado exclusivamente ao titular para aprovação.'},201);
  }
