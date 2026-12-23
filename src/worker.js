@@ -268,7 +268,8 @@ async function route(req,env){
   if(!await tableExists(env,'mandate_action_requests'))return err('A atualização 0027 do banco ainda não foi aplicada.',503);
   const {results:incoming}=await env.DB.prepare("SELECT r.*,u.display_name AS vice_name,e.title AS election_title,h.role_title FROM mandate_action_requests r JOIN users u ON u.id=r.vice_user_id JOIN elections e ON e.id=r.election_id JOIN profile_role_history h ON h.id=r.role_history_id WHERE r.principal_user_id=? ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 100").bind(user.id).all();
   const {results:outgoing}=await env.DB.prepare("SELECT r.*,e.title AS election_title,h.role_title FROM mandate_action_requests r JOIN elections e ON e.id=r.election_id JOIN profile_role_history h ON h.id=r.role_history_id WHERE r.vice_user_id=? ORDER BY r.created_at DESC LIMIT 100").bind(user.id).all();
-  return json({incoming,outgoing});
+  const {results:viceMandates}=await env.DB.prepare("SELECT h.id,h.role_title,h.role_type,e.title AS election_title,u.display_name AS principal_name FROM profile_role_history h JOIN elections e ON e.id=h.election_id LEFT JOIN users u ON u.id=h.principal_user_id WHERE h.user_id=? AND h.source='election' AND h.is_vice=1 AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))").bind(user.id).all();
+  return json({incoming,outgoing,viceMandates});
  }
  if(path==='/api/mandate/requests'&&method==='POST'){
   const {response,user}=await requireApproved(req,env);if(response)return response;
