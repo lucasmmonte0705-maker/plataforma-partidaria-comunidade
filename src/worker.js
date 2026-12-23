@@ -295,6 +295,7 @@ async function route(req,env){
   const allocated=new Map();let cutoff=null,tie=false;
   for(let seat=0;seat<winnersCount;seat++){let best=null;for(const g of groupList){if(!g.candidates.length||(allocated.get(g.id)||0)>=g.candidates.length)continue;const score=g.votes/(1+(allocated.get(g.id)||0));if(!best||score>best.score)best={group:g,score};else if(score===best.score){tie=true;if(String(g.name).localeCompare(String(best.group.name))<0)best={group:g,score};}}if(!best||best.score<=0)break;allocated.set(best.group.id,(allocated.get(best.group.id)||0)+1);cutoff=best.score;}
   for(const g of groupList)g.seats=allocated.get(g.id)||0;
+  for(const g of groupList){for(const c of g.candidates){c.voluntaryVotes=Number(c.votes||0);c.transferredVotesIn=0;c.transferredVotesOut=0;}}
   // Transferência automática de votos próprios: candidatos fora das vagas do bloco
   // cedem seus votos ao candidato do mesmo partido/coligação mais próximo do corte geral.
   // A transferência é recalculada a cada atualização da apuração e nunca move votos de legenda.
@@ -336,7 +337,7 @@ async function route(req,env){
    }
    legendAllocationGroups.push({id:g.id,coalitionId:g.coalitionId,partyIds:g.parties.map(p=>p.id),candidateIds:g.candidates.map(c=>c.id),label:coalitionLabel});
   }
-  for(const g of groupList){for(const c of g.candidates){c.coalitionId=g.coalitionId||null;c.voluntaryVotes=Number(c.voluntaryVotes??c.votes??0);c.transferredVotesIn=Number(c.transferredVotesIn||0);c.transferredVotesOut=Number(c.transferredVotesOut||0);}}
+  for(const g of groupList){for(const c of g.candidates){c.coalitionId=g.coalitionId||null;c.voluntaryVotes=Number(c.voluntaryVotes??(Number(c.votes||0)-Number(c.legendVotesAllocated||0)));c.transferredVotesIn=Number(c.transferredVotesIn||0);c.transferredVotesOut=Number(c.transferredVotesOut||0);}}
   if(await tableExists(env,'coalition_vote_transfers')){
    const transferRows=await env.DB.prepare("SELECT donor_candidacy_id,recipient_candidacy_id,max_votes FROM coalition_vote_transfers WHERE election_id=? AND status='active' AND max_votes>0 ORDER BY created_at,id").bind(e.id).all();
    for(const g of groupList){if(!g.coalitionId||g.seats<1)continue;const ids=new Set(g.candidates.map(c=>c.id)),authorizations=(transferRows.results||[]).filter(t=>ids.has(t.donor_candidacy_id)&&ids.has(t.recipient_candidacy_id));const byRecipient=new Map();for(const t of authorizations){if(!byRecipient.has(t.recipient_candidacy_id))byRecipient.set(t.recipient_candidacy_id,[]);byRecipient.get(t.recipient_candidacy_id).push(t);}
