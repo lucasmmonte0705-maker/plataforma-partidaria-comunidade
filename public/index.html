@@ -362,6 +362,8 @@ tr:last-child td{border-bottom:0}
 #customCoalitionRows{display:grid;gap:8px}
 #customSimulationSetup{gap:12px}
 @media(max-width:650px){.custom-candidate-row{grid-template-columns:1fr}.custom-candidate-row .btn{justify-self:start}}
+
+.candidate-party-color{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;background:#527d9b;flex:0 0 auto}
 </style></head>
 <!-- Interface em arquivo único. A API continua no servidor Cloudflare Worker; este HTML não contém segredos nem substitui o backend. -->
 <body><div class="shell"><aside class="sidebar"><a class="brand" href="#inicio"><span class="brand-mark">C</span><span>COMUNIDADE<small>POLÍTICA</small></span></a><div class="nav-label">NAVEGAÇÃO</div><nav id="nav"><div class="nav-group-label">VISÃO GERAL</div><button class="nav-item active" data-page="inicio"><span class="nav-symbol">⌂</span><span>Início</span></button><button class="nav-item" data-page="partidos"><span class="nav-symbol">▤</span><span>Partidos</span></button><button class="nav-item" data-page="perfis"><span class="nav-symbol">◉</span><span>Perfis públicos</span></button><div class="nav-group-label">POLÍTICA E PARTICIPAÇÃO</div><button class="nav-item" data-page="espaco-partido"><span class="nav-symbol">▣</span><span>Espaço do partido</span></button><button class="nav-item" data-page="eleicoes"><span class="nav-symbol">▣</span><span>Eleições</span></button><button class="nav-item" data-page="historico"><span class="nav-symbol">◷</span><span>Histórico eleitoral</span></button><div class="nav-group-label">COMUNIDADE</div><button class="nav-item" data-page="comunidade"><span class="nav-symbol">✦</span><span>Publicações</span></button><button class="nav-item approved-only" data-page="mensagens"><span class="nav-symbol">✉</span><span>Mensagens</span></button><button class="nav-item approved-only" data-page="oficiais"><span class="nav-symbol">⚙</span><span>Mensagens oficiais</span></button><div class="nav-group-label">CONTA</div><button class="nav-item" data-page="perfil"><span class="nav-symbol">◉</span><span>Meu perfil</span></button><button class="nav-item admin-only hidden" data-page="admin"><span class="nav-symbol">⚙</span><span>Administração</span></button></nav><div class="sidebar-bottom"><div class="server-status"><i></i><span>Servidor conectado</span></div><div class="user-mini" id="userMini"><div class="avatar">?</div><div><b>Visitante</b><small>Não autenticado</small></div></div></div></aside>
@@ -466,8 +468,8 @@ async function openCustomSimulationBuilder(){
  try{
   const d=await api('/public/parties'),parties=(d.parties||[]).filter(p=>!p.dissolved_at).sort((a,b)=>String(a.acronym||'').localeCompare(String(b.acronym||''),'pt-BR'));
   if(!parties.length)throw new Error('Não foi possível carregar os partidos disponíveis.');
-  const partyOptions=parties.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.acronym)+' — '+esc(p.name)+'</option>').join('');
-  const partyChecks=parties.map(p=>'<label class="custom-party-chip"><input type="checkbox" value="'+esc(p.id)+'" data-coalition-party> <span>'+esc(p.acronym)+'</span></label>').join('');
+  const partyOptions=parties.map(p=>'<option value="'+esc(p.id)+'" data-color="'+esc(p.color_hex||'#527d9b')+'">'+esc(p.acronym)+' — '+esc(p.name)+'</option>').join('');
+  const partyChecks=parties.map(p=>'<label class="custom-party-chip"><input type="checkbox" value="'+esc(p.id)+'" data-coalition-party data-acronym="'+esc(p.acronym)+'" data-party-name="'+esc(p.name)+'"> <span>'+esc(p.acronym)+'</span></label>').join('');
   const body='<div class="sim-election-shell"><div class="sim-ballot-intro"><span class="sim-kicker">SIMULAÇÃO INDEPENDENTE</span><h3>Monte sua própria eleição</h3><p>Escolha candidatos e partidos já cadastrados na plataforma. As coligações são montadas selecionando as siglas, como PT-PSOL-PSB-PV.</p></div><form id="customSimulationSetup" class="modal-body"><label>Nome da simulação<input name="title" maxlength="100" value="Simulação personalizada" required></label><section class="custom-sim-section"><div class="row-actions"><b>Candidatos</b><button class="btn btn-outline btn-small" type="button" data-add-custom-candidate>＋ Adicionar candidato</button></div><div id="customCandidateRows"><div class="custom-candidate-row form-grid"><label>Nome<input name="candidateName" maxlength="100" placeholder="Nome do candidato" required></label><label>Partido<select name="candidateParty" required><option value="">Escolha o partido</option>'+partyOptions+'</select></label></div></div></section><section class="custom-sim-section"><div class="row-actions"><b>Coligações</b><button class="btn btn-outline btn-small" type="button" data-add-custom-coalition>＋ Adicionar coligação</button></div><p class="muted">Marque os partidos que formarão cada coligação. A sigla será exibida automaticamente no formato PT-PSOL-PSB-PV.</p><div id="customCoalitionRows"><fieldset class="custom-coalition-row"><legend>Coligação 1</legend><div class="custom-coalition-parties">'+partyChecks+'</div><button class="btn btn-ghost btn-small" type="button" data-remove-custom-coalition>Remover coligação</button></fieldset></div></section><div class="form-grid"><label>Vagas em disputa<input name="winnersCount" type="number" min="1" max="30" value="3" required></label><label>Votos por eleitor<input name="votesPerVoter" type="number" min="1" max="30" value="1" required></label></div><label class="check-row"><input type="checkbox" name="allowLegend" checked> Permitir voto de legenda e distribuição pelas coligações</label><p class="form-error" id="customSimError" role="alert"></p><div class="row-actions"><button class="btn btn-primary" type="submit">Continuar para votação</button><button class="btn btn-outline" type="button" data-close-modal>Cancelar</button></div></form></div>';
   modal('Nova simulação personalizada',body);
  }catch(e){toast(e.message||'Não foi possível abrir a simulação.');}
@@ -499,18 +501,20 @@ document.addEventListener('change',e=>{if(e.target.matches('#customCoalitionRows
 function startCustomSimulationFromForm(form){
  const data=new FormData(form),title=String(data.get('title')||'Simulação personalizada').trim(),error=form.querySelector('#customSimError');
  const candidates=[],partyMap=new Map();
+ form.querySelectorAll('[data-coalition-party]').forEach(input=>partyMap.set(input.value,{id:input.value,acronym:input.dataset.acronym||'',name:input.dataset.partyName||''}));
  form.querySelectorAll('.custom-candidate-row').forEach((row,i)=>{
   const name=String(row.querySelector('[name="candidateName"]')?.value||'').trim(),partyId=String(row.querySelector('[name="candidateParty"]')?.value||''),partyName=String(row.querySelector('[name="candidateParty"]')?.selectedOptions[0]?.textContent||''),parts=partyName.split(' — '),acronym=parts[0]||'';
   if(!name||!partyId)return;
-  partyMap.set(partyId,{id:partyId,name:parts.slice(1).join(' — '),acronym});
-  candidates.push({id:'custom-candidate-'+(i+1),display_name:name,status:'approved',party_id:partyId,acronym,party_name:parts.slice(1).join(' — '),color_hex:'#527d9b',statement:''});
+  const partyColor=row.querySelector('[name="candidateParty"]')?.selectedOptions[0]?.dataset.color||'#527d9b';
+  partyMap.set(partyId,{id:partyId,name:parts.slice(1).join(' — '),acronym,color_hex:partyColor});
+  candidates.push({id:'custom-candidate-'+(i+1),display_name:name,status:'approved',party_id:partyId,acronym,party_name:parts.slice(1).join(' — '),color_hex:partyColor,color:partyColor,statement:''});
  });
  if(!candidates.length){error.textContent='Adicione pelo menos um candidato e escolha o partido de cada um.';return;}
  const coalitions=[],usedParties=new Set();
  for(const [i,row] of [...form.querySelectorAll('.custom-coalition-row')].entries()){
-  const ids=[...row.querySelectorAll('[data-coalition-party]:checked')].map(x=>x.value),members=ids.map(id=>partyMap.get(id)||null).filter(Boolean);
+  const selected=[...row.querySelectorAll('[data-coalition-party]:checked')],ids=selected.map(x=>x.value),members=selected.map(x=>partyMap.get(x.value)||{id:x.value,acronym:x.dataset.acronym||'',name:x.dataset.partyName||''});
   if(!ids.length)continue;
-  if(ids.length<2||members.length!==ids.length){error.textContent='Cada coligação precisa ter pelo menos dois partidos que tenham candidatos nesta simulação.';return;}
+  if(ids.length<2){error.textContent='Cada coligação precisa ter pelo menos dois partidos.';return;}
   if(ids.some(id=>usedParties.has(id))){error.textContent='Um partido não pode participar de duas coligações nesta simulação.';return;}
   ids.forEach(id=>usedParties.add(id));
   coalitions.push({id:'custom-coalition-'+(i+1),status:'active',parties:members.map(p=>p.acronym).join('-'),party_ids:ids.join(',')});
@@ -541,8 +545,8 @@ function runFiftyVoteSimulation(electionId,title,candidates,rules={},election={}
 function renderSharedCandidateIdentity(candidate,variant,subtitle){
  const c=candidate||{},name=c.display_name||c.label||'Candidatura',party=c.acronym||'Candidatura';
  const simulation=variant==='simulation',avatarClass=simulation?'sim-choice-avatar':'vote-choice-avatar',copyClass=simulation?'sim-choice-copy':'vote-choice-copy';
- const detail=subtitle!==undefined?subtitle:(c.statement?party+' · '+c.statement:party);
- return '<span class="'+avatarClass+'">'+avatarImg(c.avatar_url,null,name)+'</span><span class="'+copyClass+'"><b>'+esc(name)+'</b><small>'+esc(detail)+'</small></span>';
+ const detail=subtitle!==undefined?subtitle:(c.statement?party+' · '+c.statement:party),rawColor=c.color_hex||c.color||'#527d9b',color=/^#[0-9a-f]{6}$/i.test(rawColor)?rawColor:'#527d9b';
+ return '<span class="'+avatarClass+'">'+avatarImg(c.avatar_url,null,name)+'</span><span class="'+copyClass+'"><b>'+esc(name)+'</b><small><i class="candidate-party-color" style="background:'+color+'"></i>'+esc(detail)+'</small></span>';
 }
 function renderSharedCandidateRows(candidates,totalValid=null){
  const rows=Array.isArray(candidates)?candidates:[];
