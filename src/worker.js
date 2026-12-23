@@ -302,20 +302,16 @@ async function route(req,env){
    const coalitionLabel=g.parties.map(p=>String(p.name||'').trim()).filter(Boolean).join('-')||g.name||'Legenda';
    for(const c of g.candidates){c.legendVotesAllocated=0;c.legendLabel=coalitionLabel;}
    const addLegend=(candidate,amount)=>{if(!candidate||amount<=0)return;candidate.legendVotesAllocated=Number(candidate.legendVotesAllocated||0)+amount;candidate.votes=Number(candidate.votes||0)+amount;remaining-=amount;};
-   const promoted=new Set();
+   // Prioriza o candidato com vaga atribuída no bloco que ainda está fora
+   // das vagas gerais. O corte considera candidatos de todos os partidos.
    while(remaining>0&&g.candidates.length){
-    const ranked=g.candidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
-    const outside=ranked.slice(g.seats).filter(c=>!promoted.has(c.id));
-    if(g.seats>0&&outside.length){
-     const target=outside[0],cutoff=Number(ranked[Math.min(g.seats,ranked.length)-1]?.votes||0);
-     const needed=Math.max(1,cutoff-Number(target.votes||0)+1);
-     promoted.add(target.id);addLegend(target,Math.min(remaining,needed));
-    }else{
-     const target=g.seats>0
-      ?ranked.slice(0,g.seats).sort((x,y)=>Number(x.votes||0)-Number(y.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0]
-      :ranked[0];
-     addLegend(target,remaining);
-    }
+    const globalRank=candidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
+    const globalCutoff=Number(globalRank[Math.min(winnersCount,globalRank.length)-1]?.votes||0);
+    const groupRank=g.candidates.slice().sort((x,y)=>Number(y.votes||0)-Number(x.votes||0)||String(x.display_name).localeCompare(String(y.display_name)));
+    const entitled=groupRank.slice(0,g.seats);
+    const target=g.seats>0?entitled.filter(c=>globalRank.indexOf(c)>=winnersCount).sort((x,y)=>Number(x.votes||0)-Number(y.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0]:null;
+    if(target){const needed=Math.max(1,globalCutoff-Number(target.votes||0)+1);addLegend(target,Math.min(remaining,needed));}
+    else addLegend(entitled.sort((x,y)=>Number(x.votes||0)-Number(y.votes||0)||String(x.display_name).localeCompare(String(y.display_name)))[0]||groupRank[0],remaining);
    }
    legendAllocationGroups.push({id:g.id,coalitionId:g.coalitionId,partyIds:g.parties.map(p=>p.id),candidateIds:g.candidates.map(c=>c.id),label:coalitionLabel});
   }
