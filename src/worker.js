@@ -31,8 +31,23 @@ async function makeSession(user,env){
  const payload=btoa(unescape(encodeURIComponent(JSON.stringify({sub:user.id,email:user.email,ver:Number(user.session_version||0),exp:Date.now()+Number(env.SESSION_DAYS||7)*86400000})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
  return payload+'.'+await sign(payload,env.SESSION_SECRET);
 }
+let mandateRoleSchemaPromise=null;
 async function syncMandateStaffRoles(env,userId=null){
- if(!await tableExists(env,'profile_role_history')||!await columnExists(env,'profile_role_history','mandate_start_at')||!await columnExists(env,'profile_role_history','is_vice'))return;
+ // O esquema é estável durante a vida do Worker; evita repetir PRAGMA/sqlite_master em cada requisição.
+ if(userId){
+  if(!mandateRoleSchemaPromise)mandateRoleSchemaPromise=Promise.all([
+   tableExists(env,'profile_role_history'),
+   columnExists(env,'profile_role_history','mandate_start_at'),
+   columnExists(env,'profile_role_history','is_vice')
+  ]).then(([table,start,vice])=>table&&start&&vice);
+  let schemaReady=false;
+  try{schemaReady=await mandateRoleSchemaPromise;}catch(e){mandateRoleSchemaPromise=null;throw e;}
+  if(!schemaReady)return;
+  // A maioria dos usuários nunca ocupou cargo administrativo por eleição: nesses casos,
+  // não há motivo para executar três UPDATEs de reconciliação em toda chamada autenticada.
+  const relevant=await env.DB.prepare("SELECT 1 AS ok FROM profile_role_history WHERE user_id=? AND source='election' AND role_type IN ('administrator','moderator') LIMIT 1").bind(userId).first();
+  if(!relevant)return;
+ }else if(!await tableExists(env,'profile_role_history')||!await columnExists(env,'profile_role_history','mandate_start_at')||!await columnExists(env,'profile_role_history','is_vice'))return;
  // Nas requisições autenticadas, limita as atualizações ao usuário atual. A chamada sem userId
  // continua disponível para uma reconciliação administrativa completa após operações em lote.
  const historyScope=userId?' AND user_id=?':'',userScope=userId?' AND users.id=?':'',binds=userId?[userId]:[];
