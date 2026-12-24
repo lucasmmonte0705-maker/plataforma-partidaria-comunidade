@@ -574,7 +574,7 @@ async function route(req,env){
   const key='local:'+username,accountLimitKey=await sha256('auth-account:'+username);if(await bumpAuthRateLimit(env,accountLimitKey,10))return err('Muitas tentativas para este usuário. Aguarde 15 minutos.',429);let u=await env.DB.prepare('SELECT * FROM users WHERE google_sub=?').bind(key).first();
   if(path==='/api/auth/register'){
    if(u)return err('Esse nome de usuário já existe.',409);
-   const name=String(b.name||'').trim().slice(0,80),uf=String(b.uf||'').trim();
+   const name=Array.from(String(b.name??'').normalize('NFC').trim()).slice(0,80).join(''),uf=String(b.uf||'').trim();
    if(!name||!UFS.has(uf))return err('Informe seu nome público e selecione sua UF.');
    const ideology=String(b.ideology||'').trim().slice(0,40)||null;
    const avatar=String(b.avatarUrl||'').trim();
@@ -700,7 +700,7 @@ async function route(req,env){
   const youtube=String(b.youtubeChannel||'').trim().replace(/\/+$/,'');if(youtube&&!/^https:\/\/(www\.)?(youtube\.com|m\.youtube\.com)\//i.test(youtube)&&!/^@[\w.-]{3,}$/i.test(youtube))return err('Informe um link válido do YouTube ou @identificador.');
   const channelKey=v=>String(v||'').toLowerCase().replace(/^https:\/\/(www\.|m\.)?youtube\.com\//,'').replace(/[?#].*$/,'').replace(/\/+$/,'');
   if(youtube){const {results:others}=await env.DB.prepare("SELECT youtube_channel,pending_changes FROM users WHERE id<>? AND status<>'rejected'").bind(u.id).all();if(others.some(o=>[o.youtube_channel,o.pending_changes&&parseJson(o.pending_changes,{})?.youtubeChannel].some(c=>c&&channelKey(c)===channelKey(youtube))))return err('Esse canal do YouTube já está em outro perfil.',409);}
-  const data={name:b.name.trim().slice(0,80),uf:b.uf,ideology:String(b.ideology||'').slice(0,40)||null,avatarUrl:avatar||null,youtubeChannel:youtube};
+  const data={name:Array.from(String(b.name??'').normalize('NFC').trim()).slice(0,80).join(''),uf:b.uf,ideology:String(b.ideology||'').slice(0,40)||null,avatarUrl:avatar||null,youtubeChannel:youtube};
   const staff=isAdminUser(u)&&(u.status==='approved'||roleOf(u)==='owner');let message;
   if(u.status==='approved'&&!staff){
    await env.DB.prepare('UPDATE users SET pending_changes=? WHERE id=?').bind(JSON.stringify(data),u.id).run();message='Alterações enviadas. Seu perfil atual continua valendo até a análise. Envie também uma mensagem para @expoueleitoral confirmando a alteração.';
