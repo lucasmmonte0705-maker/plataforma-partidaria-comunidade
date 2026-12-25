@@ -911,13 +911,19 @@ async function showResults(id,refreshControls=false,providedData=null,providedRo
   const eligible=d.eligibleVoters!==null&&d.eligibleVoters!==undefined?Number(d.eligibleVoters):null;
   const remaining=d.counting?Math.max(0,Number(d.totalBallots??d.totalVotes??0)-Number(d.totalVotes||0)):0;
   const majorityMode=d.target?.mode==='majority'&&Number(d.winnersCount||1)===1&&!d.partyResults?.length;
+  const maxVotesPerBallot=Math.max(1,Number(d.votesPerVoter||d.election?.votesPerVoter||d.election?.votes_per_voter)||1);
+  const maximumRemainingVotes=remaining*maxVotesPerBallot;
+  const directSeatMode=!d.partyResults?.length&&!d.coalitionResults?.length;
   const mathCandidates=d.simulationMode?candidates:candidates.map((c,i)=>{
-   let mathStatus='';const other=candidates.filter(x=>(x.user_id||x.id)!==(c.user_id||c.id));
+   let mathStatus='';
    if(d.counting&&remaining>0){
-    const third=candidates[2],runner=other[0];
-    if(majorityMode&&i===0&&Number(c.votes||0)>(Number(d.totalSelections||0)+remaining)/2)mathStatus='elected';
-    else if(majorityMode&&i<2&&candidates.length>=3&&Number(c.votes||0)>Number(third?.votes||0)+remaining)mathStatus='runoff';
-    else if(!majorityMode&&Number(d.winnersCount||1)===1&&i===0&&Number(c.votes||0)>Number(runner?.votes||0)+remaining)mathStatus='elected';
+    const votes=Number(c.votes||0),third=candidates[2],outside=candidates.slice(Math.max(1,Number(d.winnersCount||1)));
+    if(majorityMode&&i===0&&votes>(Number(d.totalSelections||0)+maximumRemainingVotes)/2)mathStatus='elected';
+    else if(majorityMode&&i<2&&candidates.length>=3&&votes>Number(third?.votes||0)+maximumRemainingVotes)mathStatus='runoff';
+    else if(!majorityMode&&directSeatMode&&i<Math.max(1,Number(d.winnersCount||1))){
+     const highestOutside=outside.reduce((best,item)=>Math.max(best,Number(item.votes||0)),0);
+     if((outside.length===0&&votes>0)||votes>highestOutside+maximumRemainingVotes)mathStatus='elected';
+    }
    }else if(!d.counting&&(d.winners||[]).some(x=>(x.user_id&&x.user_id===c.user_id)||(x.id&&x.id===c.id)))mathStatus='final';
    return {...c,mathStatus};
   });
