@@ -661,7 +661,7 @@ function addCustomCandidateRow(){
  const root=$('#customCandidateRows');if(!root)return;
  const first=root.querySelector('select[name="candidateParty"]'),options=first?.innerHTML||'';
  const row=document.createElement('div');row.className='custom-candidate-row form-grid';
- row.innerHTML='<label>Nome<input name="candidateName" maxlength="100" placeholder="Nome do candidato" required></label><label>Partido<select name="candidateParty" required>'+options+'</select></label><label>Peso desejado (%)<input name="candidateWeight" type="number" min="0" max="100" step="0.1" value="50"></label><button class="btn btn-ghost btn-small" type="button" data-remove-custom-candidate>Remover</button>';
+ row.innerHTML='<label>Nome<input name="candidateName" maxlength="100" placeholder="Nome do candidato" required></label><label>Partido<select name="candidateParty" required>'+options+'</select></label><label>Peso desejado no resultado (%)<input name="candidateWeight" type="number" min="0" max="100" step="0.1" value="50"><small>Define a participação relativa dos votos fictícios; o resultado final pode variar.</small></label><button class="btn btn-ghost btn-small" type="button" data-remove-custom-candidate>Remover</button>';
  root.append(row);
 }
 function addCustomCoalitionRow(){
