@@ -1013,7 +1013,7 @@ async function showResults(id,refreshControls=false,providedData=null,providedRo
  const root=providedRoot||$(`#result-${id}`);if(!root)return;const requestToken=(root._resultRequestToken||0)+1;root._resultRequestToken=requestToken;if(root._resultTimer){clearTimeout(root._resultTimer);root._resultTimer=null;}
  try{
   const selectedRound=root.dataset.userSelectedRound==='1'?Number(root.dataset.resultRound||0):0;const d=providedData||await api(`/public/elections/${id}/results${selectedRound?'?round='+selectedRound:''}`);root.dataset.resultRound=String(d.roundNumber||selectedRound||1);const mapEnabled=providedData?d.mapEnabled===true:(d.mapEnabled===true||d.voteMode==='map'||d.election?.voteMode==='map'||d.election?.vote_mode==='map'||(d.stateResults&&typeof d.stateResults==='object'&&!Array.isArray(d.stateResults)&&Object.keys(d.stateResults).length>0));if(!root.isConnected||root._resultRequestToken!==requestToken)return;root._electionResultData=d;
-  const candidates=[...(d.candidates||[])].sort((a,b)=>Number(b.votes||0)-Number(a.votes||0));
+  const candidates=[...(d.candidates||[])].sort((a,b)=>Number(b.votes||0)-Number(a.votes||0)||String(a.account_created_at||'').localeCompare(String(b.account_created_at||''))||String(a.display_name||'').localeCompare(String(b.display_name||'')));
   const trendChart=renderElectionTrendChart(root,candidates,d.totalSelections??d.totalVotes,d.totalVotes,d.counting,d.totalBallots??d.totalVotes);
   const eligible=d.eligibleVoters!==null&&d.eligibleVoters!==undefined?Number(d.eligibleVoters):null;
   const remaining=d.counting?Math.max(0,Number(d.totalBallots??d.totalVotes??0)-Number(d.totalVotes||0)):0;
