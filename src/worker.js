@@ -899,6 +899,13 @@ if(partyChoices.length&&!rules.allowExtraCandidates)return err('Esta eleição n
   let secondAt=null,secondEnd=null;
   if(raw){const parsed=Date.parse(raw),firstRevealEnd=Math.max(Date.parse(e.ends_at),Date.parse(e.results_at||e.ends_at))+Math.max(0,Number(e.reveal_minutes||0))*60000;if(!Number.isFinite(parsed)||parsed<=Math.max(Date.now(),firstRevealEnd))return err('Escolha uma data futura, depois da divulgação do primeiro turno.');secondAt=new Date(parsed).toISOString();secondEnd=new Date(parsed+(Date.parse(e.ends_at)-Date.parse(e.starts_at))).toISOString();}
   if(!secondAt)await env.DB.prepare('DELETE FROM election_runoff_candidates WHERE election_id=?').bind(e.id).run();
+  const revealEnd=Math.max(Date.parse(e.ends_at),Date.parse(e.results_at||e.ends_at))+Math.max(0,Number(e.reveal_minutes||0))*60000;
+  if(secondAt&&Date.now()>=revealEnd){
+   const outcome=await firstRoundOutcome(env,e);
+   if(outcome.targetReached){await env.DB.prepare("UPDATE elections SET status='closed',current_round=1,second_round_at=NULL,second_round_ends_at=NULL WHERE id=?").bind(e.id).run();await audit(env,user.id,'election_closed_first_round','election',e.id,{title:e.title});return json({ok:true,message:'A eleição já foi decidida no primeiro turno e foi encerrada.'});}
+   if(!outcome.canRunoff){await env.DB.prepare("UPDATE elections SET status='closed',current_round=1,second_round_at=NULL,second_round_ends_at=NULL WHERE id=?").bind(e.id).run();return json({ok:true,message:'Não há duas candidaturas aptas para um segundo turno. A eleição foi encerrada.'});}
+   await env.DB.batch([env.DB.prepare('DELETE FROM election_runoff_candidates WHERE election_id=?').bind(e.id),env.DB.prepare('INSERT OR IGNORE INTO election_runoff_candidates(election_id,candidacy_id,rank) VALUES(?,?,1)').bind(e.id,outcome.ranked[0].id),env.DB.prepare('INSERT OR IGNORE INTO election_runoff_candidates(election_id,candidacy_id,rank) VALUES(?,?,2)').bind(e.id,outcome.ranked[1].id)]);
+  }
   await env.DB.prepare('UPDATE elections SET second_round_at=?,second_round_ends_at=? WHERE id=?').bind(secondAt,secondEnd,e.id).run();
   await audit(env,user.id,'election_second_round_scheduled','election',e.id,{secondRoundAt:secondAt});
   return json({ok:true,message:secondAt?'Data do segundo turno definida.':'Segundo turno ainda não definido.'});
