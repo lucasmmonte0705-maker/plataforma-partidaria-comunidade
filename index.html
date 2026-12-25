@@ -919,7 +919,10 @@ async function showResults(id,refreshControls=false,providedData=null,providedRo
    let mathStatus='';
    if(d.counting&&remaining>0){
     const votes=Number(c.votes||0),third=candidates[2],outside=candidates.slice(Math.max(1,Number(d.winnersCount||1)));
-    if(majorityMode&&i===0&&votes>(Number(d.totalSelections||0)+maximumRemainingVotes)/2)mathStatus='elected';
+    // Em disputa de dois candidatos (incluindo segundo turno), a vitória é certa
+    // quando a vantagem supera todos os votos que ainda podem ser apurados.
+    if(candidates.length===2&&i===0&&votes>Number(candidates[1]?.votes||0)+maximumRemainingCandidateVotes)mathStatus='elected';
+    else if(majorityMode&&i===0&&votes>(Number(d.totalSelections||0)+maximumRemainingVotes)/2)mathStatus='elected';
     else if(majorityMode&&i<2&&candidates.length>=3&&votes>Number(third?.votes||0)+maximumRemainingCandidateVotes)mathStatus='runoff';
     else if(!majorityMode&&directSeatMode&&i<Math.max(1,Number(d.winnersCount||1))){
      const highestOutside=outside.reduce((best,item)=>Math.max(best,Number(item.votes||0)),0);
