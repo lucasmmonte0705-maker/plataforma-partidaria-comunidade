@@ -940,7 +940,7 @@ function openFiftySimulationRunoff(){
  if(!sim||!sim.finished||sim.round!==1||!(sim.election?.second_round_at||sim.election?.secondRoundAt)||!sim.runoffRequired)return;
  const totals=Object.fromEntries(sim.candidates.map(c=>[c.id,0]));
  for(const ballot of sim.ballots.slice(0,sim.revealed)){for(const choice of ballot.choices||[]){if(choice.type==='candidate')totals[choice.id]=(totals[choice.id]||0)+1;}}
- const finalists=sim.candidates.map(c=>({...c,votes:totals[c.id]||0})).sort((a,b)=>b.votes-a.votes||String(a.display_name).localeCompare(String(b.display_name))).slice(0,2);
+ const finalists=sim.candidates.map(c=>({...c,votes:totals[c.id]||0})).sort(compareSimulationCandidateRank).slice(0,2);
  if(finalists.length<2){toast('Não há dois candidatos para disputar o segundo turno.');return;}
  if(sim.timer)clearTimeout(sim.timer);
  sim.candidates=finalists;sim.pool=finalists.map(c=>({id:c.id,label:c.display_name,type:'candidate',party_id:c.party_id,acronym:c.acronym||'',avatar_url:c.avatar_url||'',color_hex:c.color_hex||''}));sim.max=1;sim.allowLegend=false;sim.coalitions=[];sim.round=2;sim.rules={...sim.rules,winnersCount:1,votesPerVoter:1,turnMode:'single',firstRoundTarget:50};sim.election={...sim.election,reveal_minutes:Math.max(1,Number(sim.election?.reveal_minutes)||1)};
