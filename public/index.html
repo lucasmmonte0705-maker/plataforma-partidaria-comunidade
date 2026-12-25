@@ -971,18 +971,16 @@ async function showResults(id,refreshControls=false,providedData=null,providedRo
   const maximumRemainingVotes=remaining*maxVotesPerBallot;
   const maximumRemainingCandidateVotes=remaining;
   const directSeatMode=!d.partyResults?.length&&!d.coalitionResults?.length;
+  const hasOfficialRunoff=!!(d.secondRoundAt||d.runoffPending||d.runoffOccurred||Number(d.currentRound)===2);
   const mathCandidates=candidates.map((c,i)=>{
    if(d.simulationMode)return {...c,mathStatus:c.mathStatus||''};
    let mathStatus='';
    if(d.counting&&remaining>0){
-    const votes=Number(c.votes||0),third=candidates[2],outside=candidates.slice(Math.max(1,Number(d.winnersCount||1)));
-    // Em disputa de dois candidatos (incluindo segundo turno), a vitória é certa
-    // quando a vantagem supera todos os votos que ainda podem ser apurados.
-    if(candidates.length===2&&i===0&&votes>Number(candidates[1]?.votes||0)+maximumRemainingCandidateVotes)mathStatus='elected';
-    else if(majorityMode&&i===0&&votes>(Number(d.totalSelections||0)+maximumRemainingVotes)/2)mathStatus='elected';
-    else if(majorityMode&&i<2&&candidates.length>=3&&votes>Number(third?.votes||0)+maximumRemainingCandidateVotes)mathStatus='runoff';
-    else if(!majorityMode&&directSeatMode&&i<Math.max(1,Number(d.winnersCount||1))){
-     const highestOutside=outside.reduce((best,item)=>Math.max(best,Number(item.votes||0)),0);
+    const votes=Number(c.votes||0),others=candidates.filter(x=>x.id!==c.id),highestOther=others.reduce((best,item)=>Math.max(best,Number(item.votes||0)),0),targetMode=d.target?.mode||'plurality',targetValue=Number(d.target?.value||0),guaranteedTarget=targetMode==='gap'?((votes-highestOther-maximumRemainingCandidateVotes)*100/Math.max(1,Number(d.totalBallots||0)))>=targetValue:targetMode==='valid_share'?(Number(d.totalSelections||0)+maximumRemainingVotes)>0&&votes*100/(Number(d.totalSelections||0)+maximumRemainingVotes)>=targetValue:targetMode==='majority'?votes>(Number(d.totalSelections||0)+maximumRemainingVotes)/2:votes>highestOther+maximumRemainingCandidateVotes,canBeOvertaken=others.filter(item=>Number(item.votes||0)+maximumRemainingCandidateVotes>=votes).length,guaranteedRunoff=hasOfficialRunoff&&i<2&&canBeOvertaken<=1;
+    if(i===0&&Number(d.winnersCount||1)===1&&guaranteedTarget)mathStatus='elected';
+    else if(guaranteedRunoff)mathStatus='runoff';
+    else if(!hasOfficialRunoff&&directSeatMode&&Number(d.winnersCount||1)>1&&i<Number(d.winnersCount||1)){
+     const outside=candidates.slice(Number(d.winnersCount||1)),highestOutside=outside.reduce((best,item)=>Math.max(best,Number(item.votes||0)),0);
      if((outside.length===0&&votes>0)||votes>highestOutside+maximumRemainingCandidateVotes)mathStatus='elected';
     }
    }else if(!d.counting&&(d.winners||[]).some(x=>(x.user_id&&x.user_id===c.user_id)||(x.id&&x.id===c.id)))mathStatus='final';
