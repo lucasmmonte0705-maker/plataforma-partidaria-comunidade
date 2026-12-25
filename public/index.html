@@ -834,7 +834,7 @@ function renderFiftyVoteCount(){
  const simulationHeaderHtml='<div class="sim-counting-toolbar"><button type="button" class="btn btn-outline btn-small" data-close-sim-counting>Voltar à eleição</button><span class="sim-counting-mode">SIMULAÇÃO INDEPENDENTE · '+(sim.round===2?'2º TURNO':'1º TURNO')+'</span>'+(done?'<span class="sim-counting-badge">RESULTADO FINAL</span>':'<div class="sim-speed-controls"><b>Velocidade:</b>'+[1,2,4,8].map(v=>'<button type="button" class="btn '+(sim.speed===v?'btn-primary':'btn-outline')+' btn-small" data-sim-speed="'+v+'" aria-pressed="'+(sim.speed===v?'true':'false')+'">'+v+'×</button>').join('')+'</div>')+'</div>';
  const winnerText=sim.round===1&&sim.rules.turnMode==='runoff'&&ranked.length>=2&&!(candidateVoteTotal&&ranked[0]?.votes*100/candidateVoteTotal>=targetPct)?'Classificados para o 2º turno: '+ranked.slice(0,2).map(c=>esc(c.display_name)).join(' e '):sim.round===1&&candidateVoteTotal&&ranked[0]?.votes*100/candidateVoteTotal<targetPct?'Meta de '+targetPct+'% não atingida.':winners.length?'Vaga(s) simulada(s): '+winners.map(c=>esc(c.display_name)).join(', '):'Nenhuma candidatura recebeu votos.';
  const simulationWinnerHtml='<section class="tally-result-note"><span class="sim-kicker">RESULTADO DA SIMULAÇÃO · '+(sim.round===2?'2º TURNO':'1º TURNO')+'</span><h3>'+winnerText+'</h3><p>'+fmt(totalVoters)+' eleitores · '+(sim.round===2?'votação de segundo turno':'votação de primeiro turno')+' · '+fmt(Math.max(0,totalVoters-1))+' eleitores fictícios.</p>'+(sim.round===1&&sim.rules.turnMode==='runoff'&&ranked.length>=2&&!(candidateVoteTotal&&ranked[0]?.votes*100/candidateVoteTotal>=targetPct)?'<p class="muted">A meta não foi atingida. O segundo turno não começa automaticamente; quem está simulando pode abrir a nova votação quando quiser.</p><button class="btn btn-primary" data-open-sim-runoff>＋ Abrir votação do 2º turno</button> ':'')+'<button class="btn btn-outline" data-rerun-simulate-50="'+sim.electionId+'">Simular novamente</button></section>';
- const simulationData={simulationMode:true,simulationHeaderHtml,simulationWinnerHtml,mapEnabled:Object.keys(stateResults).length>0,stateResults,election:{title:sim.title},candidates:simRanked,totalVotes:sim.revealed,totalBallots:totalVoters,totalSelections:totalValid,blankVotes,nullVotes,abstentions:0,abstentionsAvailable:true,eligibleVoters:totalVoters,progress:progressPct,counting:!done,winners,winnersFinalized:done,winnersCount,target:{mode:sim.rules.turnMode==='runoff'?'majority':'plurality'},coalitionResults:partyResults.map(g=>({label:g.name,votes:g.votes,seats:g.seats})),partyResults,transferFeatureEnabled:false,voteMode:'simulation'};
+ const simulationData={simulationMode:true,simulationHeaderHtml,simulationWinnerHtml,mapEnabled:Object.keys(stateResults).length>0,stateResults,election:{title:sim.title},candidates:simRanked,totalVotes:sim.revealed,totalBallots:totalVoters,totalSelections:totalValid,blankVotes,nullVotes,abstentions:0,abstentionsAvailable:true,eligibleVoters:totalVoters,progress:progressPct,counting:!done,votesPerVoter:Math.max(1,Number(sim.max)||1),winners,winnersFinalized:done,winnersCount,target:{mode:sim.rules.turnMode==='runoff'?'majority':'plurality'},coalitionResults:partyResults.map(g=>({label:g.name,votes:g.votes,seats:g.seats})),partyResults,transferFeatureEnabled:false,voteMode:'simulation'};
  showResults(sim.electionId,false,simulationData,$('#modalBody'));
  $('#modalTitle').textContent=(done?'Resultado final · ':'Apuração ao vivo · ')+sim.title;
 }
@@ -913,16 +913,17 @@ async function showResults(id,refreshControls=false,providedData=null,providedRo
   const majorityMode=d.target?.mode==='majority'&&Number(d.winnersCount||1)===1&&!d.partyResults?.length;
   const maxVotesPerBallot=Math.max(1,Number(d.votesPerVoter||d.election?.votesPerVoter||d.election?.votes_per_voter)||1);
   const maximumRemainingVotes=remaining*maxVotesPerBallot;
+  const maximumRemainingCandidateVotes=remaining;
   const directSeatMode=!d.partyResults?.length&&!d.coalitionResults?.length;
-  const mathCandidates=d.simulationMode?candidates:candidates.map((c,i)=>{
+  const mathCandidates=candidates.map((c,i)=>{
    let mathStatus='';
    if(d.counting&&remaining>0){
     const votes=Number(c.votes||0),third=candidates[2],outside=candidates.slice(Math.max(1,Number(d.winnersCount||1)));
     if(majorityMode&&i===0&&votes>(Number(d.totalSelections||0)+maximumRemainingVotes)/2)mathStatus='elected';
-    else if(majorityMode&&i<2&&candidates.length>=3&&votes>Number(third?.votes||0)+maximumRemainingVotes)mathStatus='runoff';
+    else if(majorityMode&&i<2&&candidates.length>=3&&votes>Number(third?.votes||0)+maximumRemainingCandidateVotes)mathStatus='runoff';
     else if(!majorityMode&&directSeatMode&&i<Math.max(1,Number(d.winnersCount||1))){
      const highestOutside=outside.reduce((best,item)=>Math.max(best,Number(item.votes||0)),0);
-     if((outside.length===0&&votes>0)||votes>highestOutside+maximumRemainingVotes)mathStatus='elected';
+     if((outside.length===0&&votes>0)||votes>highestOutside+maximumRemainingCandidateVotes)mathStatus='elected';
     }
    }else if(!d.counting&&(d.winners||[]).some(x=>(x.user_id&&x.user_id===c.user_id)||(x.id&&x.id===c.id)))mathStatus='final';
    return {...c,mathStatus};
