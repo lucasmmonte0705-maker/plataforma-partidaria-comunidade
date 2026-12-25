@@ -746,11 +746,29 @@ function renderSharedProgressBar(progress,label){
 function createFictionalBallots(sim,userChoices,userVoteType='valid',userNullVotes=0,userBlankVotes=0){
  const allowed=Array.isArray(sim.rules.allowedUFs)&&sim.rules.allowedUFs.length?sim.rules.allowedUFs:UFS;
  const regions=allowed.filter(uf=>UFS.includes(uf));const ufPool=regions.length?regions:UFS;
- const fake=[];
+ const fake=[],weights=sim.rules?.resultWeights||{},singleCandidateMode=sim.max===1&&!sim.allowLegend;
+ const weightedScores={};
+ const candidateItems=sim.pool.filter(item=>item.type==='candidate');
+ const candidateWeight=item=>Math.max(0,Number(weights[item.id]??item.resultWeight??1)||0);
+ const totalCandidateWeight=candidateItems.reduce((sum,item)=>sum+candidateWeight(item),0);
  for(let i=0;i<Math.max(0,(Number(sim.totalVoters)||50)-1);i++){
   const roll=Math.random(),allBlank=roll<.04,onlyNull=!allBlank&&roll<.08,includeNull=!allBlank&&!onlyNull&&sim.max>1&&roll<.12;
-  const available=Math.max(0,sim.max-(onlyNull||includeNull?1:0)),source=sim.pool.slice(),count=allBlank||onlyNull?0:Math.min(source.length,available?1+Math.floor(Math.random()*available):0),selected=[],weights=sim.rules?.resultWeights||{};
-  for(let j=0;j<count;j++){const weightOf=item=>Math.max(0,Number(weights[item.id]??(item.type==='candidate'?(item.resultWeight??1):1))||0),totalWeight=source.reduce((sum,item)=>sum+weightOf(item),0);let roll=Math.random()*Math.max(1,totalWeight),index=source.findIndex(item=>{roll-=weightOf(item);return roll<0;});if(index<0)index=Math.floor(Math.random()*source.length);selected.push(source.splice(index,1)[0]);}
+  const available=Math.max(0,sim.max-(onlyNull||includeNull?1:0)),source=sim.pool.slice(),count=allBlank||onlyNull?0:Math.min(source.length,available?1+Math.floor(Math.random()*available):0),selected=[];
+  for(let j=0;j<count;j++){
+   let index=-1;
+   if(singleCandidateMode&&totalCandidateWeight>0){
+    for(const item of source){const weight=candidateWeight(item);weightedScores[item.id]=(weightedScores[item.id]||0)+weight;}
+    let best=null;for(const item of source){const score=weightedScores[item.id]||0;if(!best||score>best.score)best={item,score};}
+    if(best){index=source.indexOf(best.item);weightedScores[best.item.id]-=totalCandidateWeight;}
+   }else{
+    const weightOf=item=>Math.max(0,Number(weights[item.id]??(item.type==='candidate'?(item.resultWeight??1):1))||0);
+    const totalWeight=source.reduce((sum,item)=>sum+weightOf(item),0);
+    let draw=Math.random()*(totalWeight>0?totalWeight:source.length),remaining=draw;
+    index=source.findIndex(item=>{remaining-=totalWeight>0?weightOf(item):1;return remaining<0;});
+   }
+   if(index<0)break;
+   selected.push(source.splice(index,1)[0]);
+  }
   const nullVotes=onlyNull||includeNull?1:0,blankVotes=Math.max(0,sim.max-selected.length-nullVotes),voteType=selected.length||nullVotes?'valid':'blank';
   fake.push({number:i+2,uf:ufPool[Math.floor(Math.random()*ufPool.length)],voteType,choices:selected.map(c=>({id:c.id,type:c.type,label:c.label})),nullVotes,blankVotes});
  }
@@ -908,7 +926,7 @@ function submitFiftySimulationVote(form){
  const choices=[...form.querySelectorAll('input[name="simChoice"]:checked')].map(input=>{const [type,id]=input.value.split(':');return sim.pool.find(x=>x.type===type&&x.id===id);}).filter(Boolean);
  const error=form.querySelector('#simBallotError'),nullVote=!!form.querySelector('input[name="simNullVote"]')?.checked,totalVoters=Number(form.querySelector('[name="simVoterCount"]')?.value);
  if(!Number.isInteger(totalVoters)||totalVoters<10||totalVoters>1000){error.textContent='Escolha uma quantidade entre 10 e 1.000 cédulas.';return;}
- sim.totalVoters=totalVoters;sim.rules={...sim.rules,simulatedVoters:totalVoters,resultWeights:{...(sim.rules.resultWeights||{}),...Object.fromEntries([...form.querySelectorAll('[data-sim-result-weight]')].map(input=>[input.dataset.simResultWeight,Math.max(0,Math.min(100,Number(input.value)||0))]))}};if(state.lastFiftySimulation)state.lastFiftySimulation.rules={...state.lastFiftySimulation.rules,...sim.rules};
+ sim.totalVoters=totalVoters;sim.rules={...sim.rules,simulatedVoters:totalVoters,resultWeights:{...(sim.rules.resultWeights||{}),...Object.fromEntries([...form.querySelectorAll('[data-sim-result-weight]')].map(input=>[input.dataset.simResultWeight,Math.max(0,Math.min(100,Number(input.value)||0))]))}};if(state.lastFiftySimulation)state.lastFiftySimulation.rules={...state.lastFiftySimulation.rules,...sim.rules};if(sim.max===1&&!sim.allowLegend&&!sim.candidates.some(c=>Number(sim.rules.resultWeights?.[c.id]??0)>0)){error.textContent='Defina um peso maior que zero para pelo menos um candidato.';return;}
  if(choices.length+(nullVote?1:0)>sim.max){error.textContent='O limite desta eleição é de '+sim.max+' espaço(s), incluindo o voto nulo.';return;}
  const blankSlots=Math.max(0,sim.max-choices.length-(nullVote?1:0));
  createFictionalBallots(sim,choices,choices.length||nullVote?'valid':'blank',nullVote?1:0,blankSlots);
