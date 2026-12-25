@@ -305,7 +305,7 @@ async function route(req,env){
  parties:['id','name','acronym','description','logo_url','created_by','president_user_id','status','created_at','is_official','official_number','color_hex','dissolved_at','dissolution_reason','automatic_origin'],
  party_memberships:['id','party_id','user_id','role','status','requested_at','decided_at','decided_by'],
  membership_history:['id','user_id','party_id','joined_at','left_at'],
- elections:['id','title','description','election_type','party_id','starts_at','ends_at','candidacy_deadline','rules_json','status','created_by','created_at','results_at','reveal_minutes','show_on_home','member_created','is_main_for_party_history','role_title','role_type','role_minor','role_limit'],
+ elections:['id','title','description','election_type','party_id','starts_at','ends_at','candidacy_deadline','rules_json','status','created_by','created_at','results_at','reveal_minutes','second_round_at','second_round_ends_at','current_round','show_on_home','member_created','is_main_for_party_history','role_title','role_type','role_minor','role_limit'],
  candidacies:['id','election_id','user_id','party_id','statement','status','submitted_at','decided_at'],
  votes:['id','election_id','voter_user_id','candidacy_id','created_at'],
  anonymous_votes:['id','election_id','token_hash','candidacy_id','created_at'],
@@ -332,7 +332,7 @@ async function route(req,env){
  candidacy_supports:['id','candidacy_id','user_id','created_at'],
  community_polls:['id','question','options_json','created_by','ends_at','created_at'],
  community_poll_votes:['id','poll_id','user_id','option_index','created_at'],
- election_ballots:['id','election_id','voter_user_id','anonymous_token_hash','voter_uf','created_at','vote_type','blank_votes','null_votes'],
+ election_ballots:['id','election_id','voter_user_id','anonymous_token_hash','voter_uf','created_at','vote_type','blank_votes','null_votes','round_number'],
  election_electorates:['election_id','created_at'],
  election_eligible_voters:['election_id','user_id','voter_uf','voted_at'],
  election_ballot_choices:['id','ballot_id','candidacy_id','created_at'],
@@ -999,8 +999,10 @@ async function snapshotOpenOpinionPollElectorates(env){
  const {results}=await env.DB.prepare("SELECT p.id,p.election_id FROM polls p JOIN elections e ON e.id=p.election_id WHERE e.status NOT IN ('draft','cancelled') AND julianday(COALESCE(p.starts_at,p.publish_at))<=julianday('now') AND julianday(COALESCE(p.ends_at,p.publish_at))>julianday('now')").all();
  for(const poll of results||[])try{await snapshotOpinionPollElectorate(env,poll);}catch(error){console.error('Falha ao registrar eleitorado da pesquisa',poll.id,error?.stack||error);}
 }
-async function snapshotElectionElectorate(env,election){
- if(!await tableExists(env,'election_electorates')||!await tableExists(env,'election_eligible_voters'))return false;
+async function snapshotElectionElectorate(env,election,roundNumber=1){
+ if(!await tableExists(env,'election_round_electorates')||!await tableExists(env,'election_round_eligible_voters'))return false;
+ const exists=await env.DB.prepare('SELECT 1 AS ok FROM election_round_electorates WHERE election_id=? AND round_number=?').bind(election.id,roundNumber).first();
+ if(exists)return true;
  const rules=parseJson(election.rules_json,{})||{},allowedUFs=Array.isArray(rules.allowedUFs)?rules.allowedUFs.filter(uf=>UFS.has(uf)):[];
  let from='users u',where=[],binds=[];
  if(election.election_type==='internal'){
@@ -1018,21 +1020,65 @@ async function snapshotElectionElectorate(env,election){
  }
  where.push("(u.banned_until IS NULL OR (u.banned_until<>'permanent' AND julianday(u.banned_until)<=julianday('now')))");
  if(election.election_type!=='internal'&&allowedUFs.length){where.push('u.uf IN ('+allowedUFs.map(()=>'?').join(',')+')');binds.push(...allowedUFs);}
- const sql='INSERT OR IGNORE INTO election_eligible_voters(election_id,user_id,voter_uf,voted_at) SELECT ?,u.id,u.uf,COALESCE((SELECT MIN(eb.created_at) FROM election_ballots eb WHERE eb.election_id=? AND eb.voter_user_id=u.id),(SELECT MIN(v.created_at) FROM votes v WHERE v.election_id=? AND v.voter_user_id=u.id)) FROM '+from+' WHERE '+where.join(' AND ');
+ const sql='INSERT OR IGNORE INTO election_round_eligible_voters(election_id,round_number,user_id,voter_uf,voted_at) SELECT ?,?,u.id,u.uf,(SELECT MIN(eb.created_at) FROM election_ballots eb WHERE eb.election_id=? AND eb.round_number=? AND eb.voter_user_id=u.id) FROM '+from+' WHERE '+where.join(' AND ');
  await env.DB.batch([
-  env.DB.prepare('INSERT OR IGNORE INTO election_electorates(election_id,created_at) VALUES(?,?)').bind(election.id,now()),
-  env.DB.prepare(sql).bind(election.id,election.id,election.id,...binds)
+  env.DB.prepare('INSERT OR IGNORE INTO election_round_electorates(election_id,round_number,created_at) VALUES(?,?,?)').bind(election.id,roundNumber,now()),
+  env.DB.prepare(sql).bind(election.id,roundNumber,election.id,roundNumber,...binds)
  ]);
  return true;
 }
 async function snapshotOpenElectionElectorates(env){
- if(!await tableExists(env,'election_electorates'))return;
- const {results}=await env.DB.prepare("SELECT id,election_type,party_id,rules_json FROM elections WHERE status NOT IN ('closed','cancelled','draft') AND julianday(starts_at)<=julianday('now') AND julianday(ends_at)>julianday('now')").all();
- for(const election of results||[])try{await snapshotElectionElectorate(env,election);}catch(error){console.error('Falha ao registrar eleitorado da eleição',election.id,error?.stack||error);}
+ if(!await tableExists(env,'election_round_electorates'))return;
+ const {results}=await env.DB.prepare("SELECT id,election_type,party_id,rules_json,starts_at,ends_at,second_round_at,second_round_ends_at,current_round FROM elections WHERE status NOT IN ('closed','cancelled','draft')").all();
+ for(const election of results||[]){const t=Date.now(),round= election.second_round_at&&t>=Date.parse(election.second_round_at)?2:1,start=round===2?Date.parse(election.second_round_at):Date.parse(election.starts_at),end=round===2?Date.parse(election.second_round_ends_at):Date.parse(election.ends_at);if(t>=start&&t<=end)try{await snapshotElectionElectorate(env,election,round);}catch(error){console.error('Falha ao registrar eleitorado da eleição',election.id,error?.stack||error);}}
+}
+async function firstRoundOutcome(env,election){
+ const rules=parseJson(election.rules_json,{})||{},ballots=(await env.DB.prepare("SELECT id FROM election_ballots WHERE election_id=? AND round_number=1").bind(election.id).all()).results||[];
+ const [direct,legacy,party,candidates]=await Promise.all([
+  env.DB.prepare("SELECT bc.candidacy_id,COUNT(*) AS votes FROM election_ballot_choices bc JOIN election_ballots eb ON eb.id=bc.ballot_id WHERE eb.election_id=? AND eb.round_number=1 GROUP BY bc.candidacy_id").bind(election.id).all(),
+  env.DB.prepare("SELECT candidacy_id,COUNT(*) AS votes FROM (SELECT candidacy_id FROM votes WHERE election_id=? UNION ALL SELECT candidacy_id FROM anonymous_votes WHERE election_id=?) GROUP BY candidacy_id").bind(election.id,election.id).all(),
+  env.DB.prepare("SELECT pc.party_id,COUNT(*) AS votes FROM election_ballot_party_choices pc JOIN election_ballots eb ON eb.id=pc.ballot_id WHERE eb.election_id=? AND eb.round_number=1 GROUP BY pc.party_id").bind(election.id).all().catch(()=>({results:[]})),
+  env.DB.prepare("SELECT c.id,c.user_id,u.created_at AS account_created_at,u.display_name FROM candidacies c JOIN users u ON u.id=c.user_id WHERE c.election_id=? AND c.status='approved' AND u.status='approved'").bind(election.id).all()
+ ]);
+ const tally=new Map();for(const row of [...(direct||[]).results||[],...(legacy||[]).results||[]])tally.set(row.candidacy_id,(tally.get(row.candidacy_id)||0)+Number(row.votes||0));
+ const ranked=(candidates||[]).results.map(c=>({...c,votes:tally.get(c.id)||0})).sort((a,b)=>b.votes-a.votes||String(a.account_created_at||'').localeCompare(String(b.account_created_at||''))||String(a.display_name||'').localeCompare(String(b.display_name||'')));
+ const totalBallots=ballots.length+Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM votes WHERE election_id=?").bind(election.id).first())?.n||0)+Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM anonymous_votes WHERE election_id=?").bind(election.id).first())?.n||0);
+ const partyVotes=(party.results||[]).reduce((n,x)=>n+Number(x.votes||0),0),validSelections=ranked.reduce((n,x)=>n+x.votes,0)+partyVotes,first=ranked[0],second=ranked[1],sameTie=!!first&&!!second&&first.votes===second.votes&&String(first.account_created_at||'')===String(second.account_created_at||'');
+ const winnersCount=Math.max(1,Number(rules.winnersCount)||1),winnerFinalized=winnersCount===1&&!!first&&first.votes>0&&(!second||first.votes!==second.votes||!sameTie);
+ const mode=['gap','valid_share','majority','plurality'].includes(rules.targetMode)?rules.targetMode:'gap',value=Math.max(1,Math.min(100,Number(rules.targetValue||rules.targetGap)||5));
+ const gap=totalBallots&&first?((first.votes-(second?.votes||0))*100/totalBallots):0,share=validSelections&&first?first.votes*100/validSelections:0;
+ const reached=!!first&&(mode==='gap'?gap>=value:mode==='valid_share'?share>=value:mode==='majority'?first.votes>totalBallots/2:first.votes>(second?.votes||0));
+ return {ranked,totalBallots,winnerFinalized,targetReached:reached&&winnerFinalized,canRunoff:winnersCount===1&&!rules.allowExtraCandidates&&ranked.length>=2&&ranked[1].votes>0};
 }
 async function closeExpiredGeneralElections(env){
- const {results:elections}=await env.DB.prepare("SELECT id,title FROM elections WHERE election_type='general' AND status NOT IN ('closed','cancelled','draft') AND max(julianday(ends_at),julianday(COALESCE(results_at,ends_at)))+(COALESCE(reveal_minutes,0)/1440.0)<=julianday('now')").all();
- for(const e of elections){try{await env.DB.prepare("UPDATE elections SET status='closed' WHERE id=? AND status NOT IN ('closed','cancelled','draft') AND max(julianday(ends_at),julianday(COALESCE(results_at,ends_at)))+(COALESCE(reveal_minutes,0)/1440.0)<=julianday('now')").bind(e.id).run();await audit(env,null,'general_election_closed','election',e.id,{title:e.title});}catch(error){console.error('Falha ao encerrar eleição geral',e.id,error?.stack||error);}}
+ const {results:elections}=await env.DB.prepare("SELECT * FROM elections WHERE election_type='general' AND status NOT IN ('closed','cancelled','draft')").all();
+ for(const e of elections){try{
+  const t=Date.now(),firstRevealEnd=Math.max(Date.parse(e.ends_at),Date.parse(e.results_at||e.ends_at))+Math.max(0,Number(e.reveal_minutes||0))*60000;
+  if(Number(e.current_round||1)===2){
+   const secondEnd=Date.parse(e.second_round_ends_at||'');
+   if(Number.isFinite(secondEnd)&&t>=secondEnd+Math.max(0,Number(e.reveal_minutes||0))*60000){await env.DB.prepare("UPDATE elections SET status='closed' WHERE id=? AND status NOT IN ('closed','cancelled','draft')").bind(e.id).run();await audit(env,null,'general_election_closed','election',e.id,{title:e.title,round:2});}
+   continue;
+  }
+  if(t<firstRevealEnd)continue;
+  const outcome=await firstRoundOutcome(env,e);
+  if(outcome.targetReached||!outcome.canRunoff){
+   await env.DB.prepare("UPDATE elections SET status='closed',current_round=1 WHERE id=? AND status NOT IN ('closed','cancelled','draft')").bind(e.id).run();
+   await audit(env,null,'general_election_closed','election',e.id,{title:e.title,round:1,firstRoundWinner:outcome.targetReached});
+   continue;
+  }
+  if(e.second_round_at){
+   if(!await tableExists(env,'election_runoff_candidates'))continue;
+   await env.DB.batch([
+    env.DB.prepare('DELETE FROM election_runoff_candidates WHERE election_id=?').bind(e.id),
+    env.DB.prepare('INSERT OR IGNORE INTO election_runoff_candidates(election_id,candidacy_id,rank) VALUES(?,?,1)').bind(e.id,outcome.ranked[0].id),
+    env.DB.prepare('INSERT OR IGNORE INTO election_runoff_candidates(election_id,candidacy_id,rank) VALUES(?,?,2)').bind(e.id,outcome.ranked[1].id)
+   ]);
+   if(t>=Date.parse(e.second_round_at)){
+    await env.DB.prepare("UPDATE elections SET current_round=2,status='voting' WHERE id=? AND status NOT IN ('closed','cancelled','draft')").bind(e.id).run();
+    await snapshotElectionElectorate(env,{...e,current_round:2},2);
+   }else await env.DB.prepare("UPDATE elections SET status='runoff_pending' WHERE id=? AND status NOT IN ('closed','cancelled','draft')").bind(e.id).run();
+  }else await env.DB.prepare("UPDATE elections SET status='runoff_pending' WHERE id=? AND status NOT IN ('closed','cancelled','draft')").bind(e.id).run();
+ }catch(error){console.error('Falha ao encerrar eleição geral',e.id,error?.stack||error);}}
 }
 function withSecurityHeaders(response){
  const headers=new Headers(response.headers);
