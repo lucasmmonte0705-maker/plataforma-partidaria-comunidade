@@ -714,7 +714,7 @@ function runFiftyVoteSimulation(electionId,title,candidates,rules={},election={}
  state.lastFiftySimulation={electionId,title,candidates,rules,election};
  state.activeFiftySimulation=sim;
  const options=pool.map((c,i)=>'<label class="sim-ballot-option"><input type="checkbox" name="simChoice" value="'+esc(c.type+':'+c.id)+'">'+(c.type==='candidate'?renderSharedCandidateIdentity(c,'simulation'):'<span class="sim-choice-avatar">'+(c.logo_url?'<img src="'+esc(c.logo_url)+'" alt="">':'🏛')+'</span><span class="sim-choice-copy"><b>'+esc(c.label)+'</b><small>Voto de legenda</small></span>')+'<span class="sim-choice-check" aria-hidden="true">✓</span></label>').join(''),nullOption='<label class="sim-ballot-option sim-null-option"><input type="checkbox" name="simNullVote" value="1"><span class="sim-choice-avatar">Ø</span><span class="sim-choice-copy"><b>Voto nulo</b><small>Confirme esta opção para registrar um voto nulo.</small></span><span class="sim-choice-check" aria-hidden="true">✓</span></label>';
- const resultWeightControls='<details class="sim-result-weight-settings"><summary>Definir previamente a distribuição dos votos</summary><p class="muted">Ajuste o peso de cada candidato entre 0 e 100. Os pesos orientam a geração dos votos fictícios; o resultado pode variar um pouco.</p><div class="form-grid">'+eligible.map(c=>'<label>'+esc(c.display_name)+' (%)<input type="number" min="0" max="100" step="0.1" value="'+Math.max(0,Math.min(100,Number(rules.resultWeights?.[c.id]??c.resultWeight??50)))+'" data-sim-result-weight="'+esc(c.id)+'"></label>').join('')+'</div></details>';const intro='<div class="sim-ballot-intro"><span class="sim-kicker">ELEIÇÃO SIMULADA</span><h3>Sua cédula eleitoral</h3><p>Escolha candidatos e, se quiser, marque voto nulo na mesma cédula. Depois da confirmação, os demais eleitores fictícios terão seus votos gerados e a apuração começará automaticamente.</p><div class="sim-ballot-rule"><b>Como votar</b><span>A cédula tem '+max+' espaço(s). Cada candidato e o voto nulo ocupam um espaço; os restantes são brancos. Seu voto é fictício e não será enviado à eleição oficial.</span></div>'+resultWeightControls+'</div>';
+ const resultWeightControls=(!allowLegend&&max===1)?buildSimulationResultShareControls(eligible,rules.resultShares||rules.resultWeights||Object.fromEntries(eligible.map(c=>[c.id,c.resultWeight??50]))):'';const intro='<div class="sim-ballot-intro"><span class="sim-kicker">ELEIÇÃO SIMULADA</span><h3>Sua cédula eleitoral</h3><p>Escolha candidatos e, se quiser, marque voto nulo na mesma cédula. Depois da confirmação, os demais eleitores fictícios terão seus votos gerados e a apuração começará automaticamente.</p><div class="sim-ballot-rule"><b>Como votar</b><span>A cédula tem '+max+' espaço(s). Cada candidato e o voto nulo ocupam um espaço; os restantes são brancos. Seu voto é fictício e não será enviado à eleição oficial.</span></div>'+resultWeightControls+'</div>';
  const ballot='<form id="simulationBallotForm" class="sim-ballot-form"><label class="field">Quantidade de cédulas (10 a 1.000)<input type="number" name="simVoterCount" min="10" max="1000" step="1" value="'+sim.totalVoters+'" required><small>O número de votos revelados por etapa será ajustado automaticamente.</small></label><div class="sim-ballot-options">'+options+nullOption+'</div><p class="form-error" id="simBallotError" role="alert"></p><div class="sim-ballot-footer"><span>ELEITOR Nº 01 / '+sim.totalVoters+'</span><button class="btn btn-primary" type="submit">Confirmar cédula <span aria-hidden="true">→</span></button></div></form>';
  modal('Votação · '+title,'<div class="sim-election-shell">'+intro+ballot+'</div>');const simForm=$('#simulationBallotForm');simForm.addEventListener('submit',event=>{event.preventDefault();event.stopPropagation();submitFiftySimulationVote(simForm);});simForm.querySelector('button[type="submit"]').addEventListener('click',event=>{event.preventDefault();event.stopPropagation();submitFiftySimulationVote(simForm);});const simInputs=[...simForm.querySelectorAll('input[name="simChoice"]')],simNullInput=simForm.querySelector('input[name="simNullVote"]');simForm.addEventListener('change',()=>{const selected=simInputs.filter(x=>x.checked).length+(simNullInput.checked?1:0);simInputs.forEach(x=>x.disabled=!x.checked&&selected>=max);simNullInput.disabled=!simNullInput.checked&&selected>=max;});
 }
@@ -743,10 +743,33 @@ function renderSharedProgressBar(progress,label){
  const value=Math.max(0,Math.min(100,Number(progress)||0));
  return '<div class="shared-tally-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(value)+'"><div><b>'+Math.round(value)+'%</b><span>'+esc(label||'Apuração')+'</span></div><i><span style="width:'+value.toFixed(2)+'%"></span></i></div>';
 }
+function buildSimulationResultShareControls(candidates,shares={}){
+ const list=candidates||[],raw=list.map(c=>Math.max(0,Number(shares[c.id]??c.resultWeight??0)||0)),sum=raw.reduce((a,b)=>a+b,0),normalized=sum>0?raw.map(v=>v*100/sum):raw.map(()=>list.length?100/list.length:0);
+ return '<div class="sim-exact-result-settings"><b>Definir resultado exato dos votos válidos</b><p class="muted">Informe o percentual desejado para cada candidato. A soma deve ser 100%. A simulação distribuirá os votos fictícios para alcançar esses percentuais, respeitando a quantidade inteira de votos e contando também o seu voto.</p><div class="form-grid">'+list.map((c,i)=>'<label>'+esc(c.display_name)+' (%)<input type="number" min="0" max="100" step="0.1" value="'+normalized[i].toFixed(1)+'" data-sim-result-share="'+esc(c.id)+'" required></label>').join('')+'</div><small class="muted" data-sim-share-total>Soma: 100,0%</small></div>';
+}
 function createFictionalBallots(sim,userChoices,userVoteType='valid',userNullVotes=0,userBlankVotes=0){
  const allowed=Array.isArray(sim.rules.allowedUFs)&&sim.rules.allowedUFs.length?sim.rules.allowedUFs:UFS;
  const regions=allowed.filter(uf=>UFS.includes(uf));const ufPool=regions.length?regions:UFS;
  const fake=[],weights=sim.rules?.resultWeights||{},singleCandidateMode=sim.max===1&&!sim.allowLegend;
+ const exactShares=sim.rules?.resultShares;
+ if(singleCandidateMode&&exactShares&&sim.candidates.length){
+  const items=sim.pool.filter(item=>item.type==='candidate'),fakeCount=Math.max(0,(Number(sim.totalVoters)||50)-1),userCandidate=userChoices.find(choice=>choice.type==='candidate'),validCount=fakeCount+(userCandidate?1:0);
+  const raw=items.map(item=>Math.max(0,Number(exactShares[item.id]??0)||0)),sum=raw.reduce((a,b)=>a+b,0);
+  if(sum>0&&validCount>0){
+   const exact=raw.map((value,index)=>({item:items[index],count:Math.floor(value/sum*validCount),fraction:value/sum*validCount-Math.floor(value/sum*validCount)}));
+   let left=validCount-exact.reduce((a,x)=>a+x.count,0);
+   exact.slice().sort((a,b)=>b.fraction-a.fraction).slice(0,left).forEach(x=>x.count++);
+   if(userCandidate){const chosen=exact.find(x=>String(x.item.id)===String(userCandidate.id));if(chosen&&chosen.count===0){const donor=exact.filter(x=>x!==chosen&&x.count>0).sort((a,b)=>b.count-a.count)[0];if(donor){donor.count--;chosen.count++;}}if(chosen)chosen.count=Math.max(1,chosen.count);}
+   if(userCandidate&&exact.reduce((a,x)=>a+x.count,0)!==validCount){const diff=validCount-exact.reduce((a,x)=>a+x.count,0);const donor=exact.filter(x=>x.item.id!==userCandidate.id).sort((a,b)=>b.count-a.count)[0];if(donor)donor.count+=diff;}
+   const remaining=exact.map(x=>({item:x.item,count:x.count-(userCandidate&&String(x.item.id)===String(userCandidate.id)?1:0)}));
+   const ordered=[];for(const x of remaining)for(let n=0;n<Math.max(0,x.count);n++)ordered.push(x.item);
+   for(let i=ordered.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ordered[i],ordered[j]]=[ordered[j],ordered[i]];}
+   const allowed=Array.isArray(sim.rules.allowedUFs)&&sim.rules.allowedUFs.length?sim.rules.allowedUFs:UFS,regions=allowed.filter(uf=>UFS.includes(uf)),ufPool=regions.length?regions:UFS;
+   const fake=ordered.map((item,index)=>({number:index+2,uf:ufPool[Math.floor(Math.random()*ufPool.length)],voteType:'valid',choices:[{id:item.id,type:'candidate',label:item.label}],nullVotes:0,blankVotes:0}));
+   const userUF=state.user?.uf&&UFS.includes(state.user.uf)?state.user.uf:null;
+   sim.ballots=[{number:1,uf:userUF,voteType:userVoteType,choices:userChoices.map(c=>({id:c.id,type:c.type,label:c.label})),nullVotes:userNullVotes,blankVotes:userBlankVotes,mine:true},...fake];sim.totalVoters=sim.ballots.length;sim.revealed=1;sim.startedAt=Date.now();sim.lastTickAt=sim.startedAt;sim.elapsedSimMs=0;sim.speed=sim.speed||1;sim.finished=false;sim.paused=false;persistFiftySimulation(sim);renderFiftyVoteCount();startFiftySimulationTimer(sim);return;
+  }
+ }
  const weightedScores={};
  const candidateItems=sim.pool.filter(item=>item.type==='candidate');
  const candidateWeight=item=>Math.max(0,Number(weights[item.id]??item.resultWeight??1)||0);
@@ -871,7 +894,7 @@ function renderFiftyVoteCount(){
  const simulationData={simulationMode:true,simulationHeaderHtml,simulationWinnerHtml,mapEnabled:Object.keys(stateResults).length>0,stateResults,election:{title:sim.title,second_round_at:sim.election?.second_round_at||sim.election?.secondRoundAt||null},candidates:simRanked,totalVotes:sim.revealed,totalBallots:totalVoters,totalSelections:totalValid,blankVotes,nullVotes,abstentions:0,abstentionsAvailable:true,eligibleVoters:totalVoters,progress:progressPct,counting:!done,votesPerVoter:Math.max(1,Number(sim.max)||1),winners,winnersFinalized:done,winnersCount,target:{mode:targetMode,value:targetValue,reached:targetReached},coalitionResults:partyResults.map(g=>({label:g.name,votes:g.votes,seats:g.seats})),partyResults,transferFeatureEnabled:false,voteMode:'simulation'};
  showResults(sim.electionId,false,simulationData,$('#modalBody'));
  $('#modalTitle').textContent=(done?'Resultado final · ':'Apuração ao vivo · ')+sim.title;
- if(runoffRequired&&!sim.runoffOpened){sim.runoffOpened=true;persistFiftySimulation(sim);openFiftySimulationRunoff();}
+
 }
 async function loadSimulationBrazilMap(sim,stateTotals,statePartyTotals,stateInvalidTotals,ranked){
  const root=$('#simMapContainer');if(!root)return;
@@ -911,11 +934,11 @@ function openFiftySimulationRunoff(){
  for(const ballot of sim.ballots.slice(0,sim.revealed)){for(const choice of ballot.choices||[]){if(choice.type==='candidate')totals[choice.id]=(totals[choice.id]||0)+1;}}
  const finalists=sim.candidates.map(c=>({...c,votes:totals[c.id]||0})).sort((a,b)=>b.votes-a.votes||String(a.display_name).localeCompare(String(b.display_name))).slice(0,2);
  if(finalists.length<2){toast('Não há dois candidatos para disputar o segundo turno.');return;}
- if(sim.timer)clearInterval(sim.timer);
+ if(sim.timer)clearTimeout(sim.timer);
  sim.candidates=finalists;sim.pool=finalists.map(c=>({id:c.id,label:c.display_name,type:'candidate',party_id:c.party_id,acronym:c.acronym||'',avatar_url:c.avatar_url||'',color_hex:c.color_hex||''}));sim.max=1;sim.allowLegend=false;sim.coalitions=[];sim.round=2;sim.rules={...sim.rules,winnersCount:1,votesPerVoter:1,turnMode:'single',firstRoundTarget:50};sim.election={...sim.election,reveal_minutes:Math.max(1,Number(sim.election?.reveal_minutes)||1)};
  sim.ballots=[];sim.revealed=0;sim.elapsedSimMs=0;sim.finished=false;sim.timer=null;sim.paused=false;sim.durationMs=Math.max(60000,Number(sim.election.reveal_minutes)*60000);
  const options=sim.pool.map(c=>'<label class="sim-ballot-option"><input type="checkbox" name="simChoice" value="candidate:'+esc(c.id)+'">'+renderSharedCandidateIdentity(c,'simulation')+'<span class="sim-choice-check" aria-hidden="true">✓</span></label>').join('');
- const intro='<div class="sim-ballot-intro"><span class="sim-kicker">SEGUNDO TURNO</span><h3>Nova votação entre os dois classificados</h3><p>Você decidiu abrir o segundo turno. Os eleitores votarão novamente, escolhendo apenas um dos dois candidatos classificados.</p></div>';
+ const runoffShares=buildSimulationResultShareControls(finalists,sim.rules.resultShares||{});const intro='<div class="sim-ballot-intro"><span class="sim-kicker">SEGUNDO TURNO</span><h3>Nova votação entre os dois classificados</h3><p>Você decidiu abrir o segundo turno. Escolha seu voto e defina a distribuição exata dos votos válidos entre os dois candidatos.</p>'+runoffShares+'</div>';
  const ballot='<form id="simulationBallotForm" class="sim-ballot-form"><label class="field">Quantidade de cédulas (10 a 1.000)<input type="number" name="simVoterCount" min="10" max="1000" step="1" value="'+sim.totalVoters+'" required></label><div class="sim-ballot-options">'+options+'</div><p class="form-error" id="simBallotError" role="alert"></p><div class="sim-ballot-footer"><span>2º TURNO · ELEITOR Nº 01 / '+sim.totalVoters+'</span><button class="btn btn-primary" type="submit">Abrir votação e confirmar meu voto →</button></div></form>';
  modal('Segundo turno · '+sim.title,'<div class="sim-election-shell">'+intro+ballot+'</div>');
  const runoffForm=$('#simulationBallotForm');runoffForm.addEventListener('submit',event=>{event.preventDefault();event.stopPropagation();submitFiftySimulationVote(runoffForm);});runoffForm.querySelector('button[type="submit"]').addEventListener('click',event=>{event.preventDefault();event.stopPropagation();submitFiftySimulationVote(runoffForm);});
@@ -923,10 +946,12 @@ function openFiftySimulationRunoff(){
 }
 function submitFiftySimulationVote(form){
  const sim=state.activeFiftySimulation;if(!sim)return;
- const choices=[...form.querySelectorAll('input[name="simChoice"]:checked')].map(input=>{const [type,id]=input.value.split(':');return sim.pool.find(x=>x.type===type&&x.id===id);}).filter(Boolean);
+ const choices=[...form.querySelectorAll('input[name="simChoice"]:checked')].map(input=>{const [type,id]=input.value.split(':');return sim.pool.find(x=>x.type===type&&String(x.id)===String(id));}).filter(Boolean);
  const error=form.querySelector('#simBallotError'),nullVote=!!form.querySelector('input[name="simNullVote"]')?.checked,totalVoters=Number(form.querySelector('[name="simVoterCount"]')?.value);
  if(!Number.isInteger(totalVoters)||totalVoters<10||totalVoters>1000){error.textContent='Escolha uma quantidade entre 10 e 1.000 cédulas.';return;}
- sim.totalVoters=totalVoters;sim.rules={...sim.rules,simulatedVoters:totalVoters,resultWeights:{...(sim.rules.resultWeights||{}),...Object.fromEntries([...form.querySelectorAll('[data-sim-result-weight]')].map(input=>[input.dataset.simResultWeight,Math.max(0,Math.min(100,Number(input.value)||0))]))}};if(state.lastFiftySimulation)state.lastFiftySimulation.rules={...state.lastFiftySimulation.rules,...sim.rules};if(sim.max===1&&!sim.allowLegend&&!sim.candidates.some(c=>Number(sim.rules.resultWeights?.[c.id]??0)>0)){error.textContent='Defina um peso maior que zero para pelo menos um candidato.';return;}
+ const shareInputs=[...form.querySelectorAll('[data-sim-result-share]')],shares=Object.fromEntries(shareInputs.map(input=>[input.dataset.simResultShare,Math.max(0,Math.min(100,Number(input.value)||0))])),shareTotal=Object.values(shares).reduce((a,b)=>a+b,0);
+ if(sim.max===1&&!sim.allowLegend&&shareInputs.length){if(Math.abs(shareTotal-100)>0.051){error.textContent='A soma dos percentuais dos candidatos precisa ser 100%. Atualmente: '+shareTotal.toFixed(1).replace('.',',')+'%.';return;}sim.rules={...sim.rules,resultShares:shares};}
+ sim.totalVoters=totalVoters;sim.rules={...sim.rules,simulatedVoters:totalVoters};if(state.lastFiftySimulation)state.lastFiftySimulation.rules={...state.lastFiftySimulation.rules,...sim.rules};
  if(choices.length+(nullVote?1:0)>sim.max){error.textContent='O limite desta eleição é de '+sim.max+' espaço(s), incluindo o voto nulo.';return;}
  const blankSlots=Math.max(0,sim.max-choices.length-(nullVote?1:0));
  createFictionalBallots(sim,choices,choices.length||nullVote?'valid':'blank',nullVote?1:0,blankSlots);
