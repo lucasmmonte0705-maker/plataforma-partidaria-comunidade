@@ -733,7 +733,7 @@ function renderSharedCandidateRows(candidates,totalValid=null){
   const status=c.mathStatus==='elected'?'<span class="tally-status is-elected">Matematicamente eleito</span>':c.mathStatus==='runoff'?'<span class="tally-status is-runoff">Matematicamente no 2º turno</span>':c.mathStatus==='final'?'<span class="tally-status is-elected">Eleito</span>':'';
   const base=totalValid===null?(pct>0?votes/(pct/100):0):Number(totalValid||0),part=(label,value,reference=votes,extra='',sign='')=>{const n=Number(value||0);return value!==undefined&&value!==null?'<small class="tally-vote-origin">'+label+': '+(sign&&n>0?sign:'')+n.toLocaleString('pt-BR')+' ('+(reference?n*100/reference:0).toFixed(1).replace('.',',')+'%'+(extra||' do candidato')+' · '+(base?n*100/base:0).toFixed(2).replace('.',',')+'% do total válido)</small>':'';};
   const origins=c.voluntaryVotes!==undefined?'<div class="tally-vote-origins">'+part('Votos próprios mantidos',Math.max(0,Number(c.voluntaryVotes||0)-Number(c.transferredVotesOut||0)))+part('Votos de legenda · '+(c.legendLabel||party),c.legendVotesAllocated)+part('Transferências recebidas',c.transferredVotesIn,votes,' do candidato','+')+part('Saldo de votos cedidos',-Math.abs(Number(c.transferredVotesOut||0)),Number(c.voluntaryVotes||0),' dos votos próprios originais')+'</div>':'';
-  return '<article class="shared-tally-candidate"><div class="shared-tally-head"><span class="shared-tally-rank">'+(index+1)+'</span><span class="shared-tally-avatar">'+avatarImg(c.avatar_url,null,name)+'</span><span class="shared-tally-name"><b>'+esc(name)+'</b><small>'+esc(party)+'</small>'+status+'</span><span class="shared-tally-score"><strong class="shared-tally-percent">'+pct.toFixed(1).replace('.',',')+'%</strong><small>'+votes.toLocaleString('pt-BR')+' votos</small></span></div><div class="shared-tally-track"><i style="width:'+pct.toFixed(2)+'%;background:'+esc(color)+'"></i></div>'+origins+'</article>';
+  return '<article class="shared-tally-candidate" data-candidate-id="'+esc(c.id)+'"><div class="shared-tally-head"><span class="shared-tally-rank">'+(index+1)+'</span><span class="shared-tally-avatar">'+avatarImg(c.avatar_url,null,name)+'</span><span class="shared-tally-name"><b>'+esc(name)+'</b><small>'+esc(party)+'</small>'+status+'</span><span class="shared-tally-score"><strong class="shared-tally-percent">'+pct.toFixed(1).replace('.',',')+'%</strong><small>'+votes.toLocaleString('pt-BR')+' votos</small></span></div><div class="shared-tally-track"><i style="width:'+pct.toFixed(2)+'%;background:'+esc(color)+'"></i></div>'+origins+'</article>';
  }).join('');
 }
 function renderSharedPartyRows(parties){
@@ -942,7 +942,7 @@ function renderElectionTrendChart(root,candidates,totalSelections,totalVotes,cou
  root._electionChartHistory=history;
  if(!history.length)return '';
  const cutoff=Math.max(1,Math.ceil(Math.max(1,Number(totalBallots)||Number(totalVotes)||1)*0.05)),visibleHistory=history.filter(h=>h.totalVotes>=cutoff);if(!visibleHistory.length)return '<section class="election-trend-panel"><div class="election-trend-heading"><div><span class="sim-kicker">EVOLUÇÃO DA APURAÇÃO</span><b>Percentual dos votos válidos</b></div><span>AGUARDANDO 5%</span></div><p class="election-trend-foot">O gráfico começa após os primeiros 5% das cédulas para evitar oscilações extremas no início.</p></section>';
- const W=900,H=320,L=38,R=210,T=105,B=30,PW=W-L-R,PH=H-T-B;
+ const W=900,H=105+30+Math.max(150,candidates.length*30),L=38,R=210,T=105,B=30,PW=W-L-R,PH=H-T-B;
  const xAt=t=>L+(visibleHistory.length<=1?PW:(t-visibleHistory[0].at)/Math.max(1,visibleHistory[visibleHistory.length-1].at-visibleHistory[0].at)*PW);
  const y=v=>T+PH-(Math.max(0,Math.min(100,v))/100)*PH;
  const buckets=new Map(),bucketCount=Math.max(1,Math.floor(PW));
@@ -1003,7 +1003,7 @@ async function showResults(id,refreshControls=false,providedData=null,providedRo
    root.dataset.resultsInitialized='1';
    root.querySelector('[data-simulate-election]')?.addEventListener('click',()=>openVoteSimulation(id,root._electionResultData));
   }else{
-   const set=(selector,value)=>{const el=root.querySelector(selector);if(el)el.innerHTML=value;};
+   const set=(selector,value)=>{const el=root.querySelector(selector);if(!el)return;if(selector==='[data-live-candidates]'){const tmp=document.createElement('div');tmp.innerHTML=value;const oldImages=new Map([...el.querySelectorAll('[data-candidate-id]')].map(row=>[row.getAttribute('data-candidate-id'),row.querySelector('.shared-tally-avatar img')]));for(const row of tmp.querySelectorAll('[data-candidate-id]')){const old=oldImages.get(row.getAttribute('data-candidate-id')),next=row.querySelector('.shared-tally-avatar img');if(old&&next&&old.getAttribute('src')===next.getAttribute('src'))next.replaceWith(old);}el.replaceChildren(...tmp.childNodes);}else el.innerHTML=value;};
    if(d.simulationMode)set('[data-live-sim-header]',d.simulationHeaderHtml||'');set('[data-live-summary]',summary);set('[data-live-candidates]',candidateBlock);set('[data-live-coalitions]',coalitionBlock);set('[data-live-winner]',winnerBlock);
    if(refreshControls){set('[data-live-transfers]',transferBlock);}
    if(d.voteMode==='public')set('[data-live-voters]',voters);set('[data-live-trend]',trendChart);
