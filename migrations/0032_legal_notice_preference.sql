@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN legal_notice_dismissed INTEGER NOT NULL DEFAULT 0;
