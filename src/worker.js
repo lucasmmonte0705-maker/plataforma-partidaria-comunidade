@@ -557,6 +557,21 @@ async function route(req,env){
   await audit(env,user.id,'mandate_action_'+status,'mandate_request',request.id,{viceUserId:request.vice_user_id});
   return json({ok:true,message:status==='approved'?'Proposta aprovada pelo titular.':'Proposta rejeitada pelo titular.'});
  }
+ const partyDetails=path.match(/^\/api\/public\/parties\/([^/]+)\/details$/);
+ if(partyDetails&&method==='GET'){
+  const party=await env.DB.prepare("SELECT p.id,p.name,p.acronym,p.former_acronym,p.description,p.logo_url,p.color_hex,p.official_number,p.is_official,p.status,p.created_at,p.dissolved_at,p.dissolution_reason,u.display_name AS president_name,(SELECT COUNT(*) FROM party_memberships m WHERE m.party_id=p.id AND m.status='active') AS member_count FROM parties p LEFT JOIN users u ON u.id=p.president_user_id WHERE p.id=?").bind(partyDetails[1]).first();
+  if(!party)return err('Partido não encontrado.',404);
+  const [members,history,events]=await Promise.all([
+   env.DB.prepare("SELECT u.id,u.display_name,m.role,m.decided_at FROM party_memberships m JOIN users u ON u.id=m.user_id WHERE m.party_id=? AND m.status='active' ORDER BY CASE m.role WHEN 'president' THEN 0 ELSE 1 END,u.display_name LIMIT 150").bind(party.id).all(),
+   env.DB.prepare("SELECT u.display_name,h.joined_at,h.left_at FROM membership_history h JOIN users u ON u.id=h.user_id WHERE h.party_id=? ORDER BY h.joined_at DESC LIMIT 200").bind(party.id).all(),
+   env.DB.prepare("SELECT a.action,a.created_at,u.display_name AS actor_name FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id WHERE a.target_type='party' AND a.target_id=? AND a.action LIKE 'party_%' ORDER BY a.created_at DESC LIMIT 100").bind(party.id).all()
+  ]);
+  return json({party,members:members.results,history:history.results,events:events.results});
+ }
+ if(path==='/api/public/party-activity'&&method==='GET'){
+  const {results}=await env.DB.prepare("SELECT a.action,a.created_at,u.display_name AS actor_name,p.id AS party_id,COALESCE(p.former_acronym,p.acronym) AS party_acronym,p.name AS party_name FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id LEFT JOIN parties p ON p.id=a.target_id WHERE a.target_type='party' AND a.action LIKE 'party_%' ORDER BY a.created_at DESC LIMIT 100").all();
+  return json({events:results});
+ }
  if(path==='/api/public/party-library'&&method==='GET'){}
  const partyDissolve=path.match(/^\/api\/admin\/parties\/([^/]+)\/dissolve$/);if(partyDissolve&&method==='POST'){const {response,user}=await requireAdmin(req,env);if(response)return response;if(!await columnExists(env,'parties','dissolved_at'))return err('A dissolução aguarda a atualização 0014 do banco.',503);const b=await body(req),reason=String(b.reason||'').trim();if(reason.length<5)return err('Informe o motivo da dissolução (mínimo de 5 caracteres).');const r=await env.DB.prepare("UPDATE parties SET former_acronym=acronym,acronym=acronym || ' [D-' || substr(id,1,8) || ']',status='dissolved',dissolved_at=CURRENT_TIMESTAMP,dissolution_reason=? WHERE id=? AND status='active'").bind(reason.slice(0,1000),partyDissolve[1]).run();if(!r.meta?.changes)return err('Partido não encontrado ou já dissolvido.',404);await env.DB.prepare("UPDATE party_memberships SET status='ended' WHERE party_id=? AND status='active'").bind(partyDissolve[1]).run();await audit(env,user.id,'party_dissolved','party',partyDissolve[1],{reason});return json({ok:true,message:'Dissolução registrada.'});}
  const electionHistoryFlag=path.match(/^\/api\/admin\/elections\/([^/]+)\/history-category$/);if(electionHistoryFlag&&method==='POST'){const {response,user}=await requireAdmin(req,env);if(response)return response;if(!await columnExists(env,'elections','is_main_for_party_history'))return err('A classificação histórica aguarda a atualização 0014 do banco.',503);const b=await body(req);if(!['main','minor'].includes(b.category))return err('Categoria inválida.');const r=await env.DB.prepare("UPDATE elections SET is_main_for_party_history=? WHERE id=?").bind(b.category==='main'?1:0,electionHistoryFlag[1]).run();if(!r.meta?.changes)return err('Eleição não encontrada.',404);await audit(env,user.id,'election_history_category_changed','election',electionHistoryFlag[1],{category:b.category});return json({ok:true,message:'Classificação atualizada.'});}
