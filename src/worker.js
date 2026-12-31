@@ -204,7 +204,10 @@ async function applyPartyMerger(env,merger,partyIds){
  let finalId=merger.final_party_id;
  if(merger.operation==='fusion'){
   const acronym=String(merger.new_acronym||'').trim().toUpperCase(),number=String(merger.new_official_number||'').trim();
-  if(!String(merger.new_name||'').trim()||!acronym)throw new Error('Informe nome e sigla para o novo partido.');
+  if(!String(merger.new_name||'').trim()||!acronym||acronym.length>12)throw new Error('Informe nome e sigla válidos para o novo partido.');
+  if(number&&!/^[1-9][0-9]$/.test(number))throw new Error('O número de legenda deve ter dois dígitos, de 10 a 99.');
+  if(merger.new_logo_url&&!/^https:\/\//i.test(merger.new_logo_url))throw new Error('O logotipo precisa usar HTTPS.');
+  if(merger.new_color_hex&&!/^#[0-9a-fA-F]{6}$/.test(merger.new_color_hex))throw new Error('Informe uma cor hexadecimal válida.');
   if(await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE upper(acronym)=?").bind(acronym).first())throw new Error('A sigla escolhida já está em uso.');
   if(number&&await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE official_number=? AND status='active'").bind(number).first())throw new Error('O número de legenda já está em uso.');
   finalId=id();
@@ -220,7 +223,7 @@ async function applyPartyMerger(env,merger,partyIds){
     await env.DB.prepare("UPDATE party_memberships SET status='ended',role='member',decided_at=CURRENT_TIMESTAMP WHERE id=?").bind(m.id).run();
     if(existing.status!=='active')await env.DB.prepare("UPDATE party_memberships SET status='active',role='member',requested_at=CURRENT_TIMESTAMP,decided_at=CURRENT_TIMESTAMP,decided_by=? WHERE id=?").bind(merger.proposer_user_id,existing.id).run();
    }else await env.DB.prepare("UPDATE party_memberships SET party_id=?,role='member',decided_at=CURRENT_TIMESTAMP,decided_by=? WHERE id=?").bind(finalId,merger.proposer_user_id,m.id).run();
-   await env.DB.prepare("INSERT INTO membership_history(user_id,party_id,joined_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))").bind(m.user_id,finalId).run();
+   if(!existing)await env.DB.prepare("INSERT INTO membership_history(user_id,party_id,joined_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))").bind(m.user_id,finalId).run();
   }
   await env.DB.prepare("UPDATE party_memberships SET status='ended',role='member',decided_at=CURRENT_TIMESTAMP,decided_by=? WHERE party_id=? AND status='pending'").bind(merger.proposer_user_id,pid).run();
   await env.DB.prepare("UPDATE parties SET status='dissolved',dissolved_at=CURRENT_TIMESTAMP,dissolution_reason=?,president_user_id=NULL WHERE id=? AND status='active'").bind(merger.operation==='fusion'?'Fusão partidária; novo partido criado.':'Incorporado ao partido '+finalId+'.',pid).run();
