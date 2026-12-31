@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS party_profile_proposals (
  party_id TEXT NOT NULL,
  proposer_user_id TEXT NOT NULL,
  proposed_data_json TEXT NOT NULL,
- status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','cancelled')),
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending_owner_review','pending','approved','rejected','cancelled')),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  expires_at TEXT NOT NULL,
  decided_at TEXT,
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS party_profile_proposals (
  FOREIGN KEY(proposer_user_id) REFERENCES users(id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS party_profile_one_pending_idx
- ON party_profile_proposals(party_id) WHERE status='pending';
+ ON party_profile_proposals(party_id) WHERE status IN ('pending_owner_review','pending');
 CREATE TABLE IF NOT EXISTS party_profile_proposal_votes (
  id TEXT PRIMARY KEY,
  proposal_id TEXT NOT NULL,
