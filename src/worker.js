@@ -255,11 +255,11 @@ async function finalizeExpiredPartyProfileProposals(env){
   const yes=Number(d.yes_count||0),no=Number(d.no_count||0);let outcome=yes>no?'approved':'rejected',data=parseJson(d.proposed_data_json,{});
   if(outcome==='approved'){
    const acronym=String(data.acronym||'').trim().toUpperCase(),number=String(data.official_number||'').trim();
-   if(!data.name||!acronym||acronym.length>12||!/^([1-9][0-9])$/.test(number)|| (data.logo_url&&!/^https:\/\//i.test(data.logo_url)) || (data.color_hex&&!/^#[0-9a-fA-F]{6}$/.test(data.color_hex)))outcome='rejected';
-   if(outcome==='approved'&&await env.DB.prepare("SELECT 1 FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR official_number=?) LIMIT 1").bind(d.party_id,acronym,number).first())outcome='rejected';
+   if(!data.name||!acronym||acronym.length>12||(number&&!/^([1-9][0-9])$/.test(number))|| (data.logo_url&&!/^https:\/\//i.test(data.logo_url)) || (data.color_hex&&!/^#[0-9a-fA-F]{6}$/.test(data.color_hex)))outcome='rejected';
+   if(outcome==='approved'&&await env.DB.prepare("SELECT 1 FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(d.party_id,acronym,number,number).first())outcome='rejected';
   }
   const changed=await env.DB.prepare("UPDATE party_profile_proposals SET status=?,decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(outcome,d.id).run();if(!Number(changed.meta?.changes||0))continue;
-  if(outcome==='approved')await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=? WHERE id=? AND status='active'").bind(String(data.name).trim().slice(0,100),String(data.acronym).trim().toUpperCase().slice(0,12),String(data.official_number),String(data.description||'').slice(0,4000),data.logo_url||null,data.color_hex||null,d.party_id).run();
+  if(outcome==='approved')await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=? WHERE id=? AND status='active'").bind(String(data.name).trim().slice(0,100),String(data.acronym).trim().toUpperCase().slice(0,12),String(data.official_number||'')||null,String(data.description||'').slice(0,4000),data.logo_url||null,data.color_hex||null,d.party_id).run();
   await env.DB.prepare("INSERT INTO party_messages(id,party_id,user_id,content,message_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(id(),d.party_id,d.proposer_user_id,'A votação da proposta de atualização dos dados do partido terminou: '+(outcome==='approved'?'alterações aprovadas e aplicadas':'proposta rejeitada')+'.','system',JSON.stringify({event:'party_profile_proposal_finished',proposalId:d.id,outcome,yesCount:yes,noCount:no})).run();
   await audit(env,d.proposer_user_id,'party_profile_proposal_'+outcome,'party',d.party_id,{proposalId:d.id,yesCount:yes,noCount:no});
  }
@@ -960,11 +960,11 @@ async function route(req,env){
   const {response,user}=await requireAdmin(req,env);if(response)return response;if(roleOf(user)!=='owner')return err('Somente o proprietário pode alterar diretamente os dados do partido.',403);
   const b=await body(req),name=String(b.name||'').trim(),acronym=String(b.acronym||'').trim().toUpperCase(),number=String(b.officialNumber||'').trim(),description=String(b.description||'').trim(),logo=String(b.logoUrl||'').trim(),color=String(b.colorHex||'').trim();
   if(!name||name.length>100||!acronym||acronym.length>12)return err('Informe nome e sigla válidos.');
-  if(!/^[1-9][0-9]$/.test(number))return err('O número de legenda deve ter dois dígitos, de 10 a 99.');
+  if(number&&!/^[1-9][0-9]$/.test(number))return err('O número de legenda deve ter dois dígitos, de 10 a 99.');
   if(description.length>4000)return err('A descrição pode ter no máximo 4.000 caracteres.');
   if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');
   if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
-  const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR official_number=?) LIMIT 1").bind(partyProfile[1],acronym,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
+  const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(partyProfile[1],acronym,number,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
   const r=await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=? WHERE id=? AND status='active'").bind(name,acronym,number,description,logo||null,color||null,partyProfile[1]).run();if(!r.meta?.changes)return err('Partido não encontrado ou inativo.',404);
   await audit(env,user.id,'party_profile_admin_updated','party',partyProfile[1]);return json({ok:true});
  }
@@ -982,9 +982,9 @@ async function route(req,env){
   if(description.length>4000)return err('A descrição pode ter no máximo 4.000 caracteres.');
   if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');
   if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
-  const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR official_number=?) LIMIT 1").bind(partyId,acronym,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
+  const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(partyId,acronym,number,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
   if(await env.DB.prepare("SELECT 1 FROM party_profile_proposals WHERE party_id=? AND status='pending'").bind(partyId).first())return err('Já existe uma proposta de alteração cadastral aguardando votação.',409);
-  const data={name,acronym,official_number:number,description,logo_url:logo||null,color_hex:color||null},proposalId=id(),expiresAt=new Date(Date.now()+48*60*60*1000).toISOString();
+  const data={name,acronym,official_number:number||null,description,logo_url:logo||null,color_hex:color||null},proposalId=id(),expiresAt=new Date(Date.now()+48*60*60*1000).toISOString();
   await env.DB.prepare("INSERT INTO party_profile_proposals(id,party_id,proposer_user_id,proposed_data_json,status,expires_at) VALUES(?,?,?,?,'pending',?)").bind(proposalId,partyId,user.id,JSON.stringify(data),expiresAt).run();
   await env.DB.prepare("INSERT INTO party_messages(id,party_id,user_id,content,message_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(id(),partyId,user.id,'Nova proposta para atualizar os dados do partido. Os filiados podem votar durante 48 horas.','decision',JSON.stringify({event:'party_profile_proposal',proposalId})).run();
   await audit(env,user.id,'party_profile_proposed','party',partyId,{proposalId});return json({ok:true,proposalId,expiresAt,message:'Proposta publicada no chat. A votação ficará aberta por 48 horas.'},201);
