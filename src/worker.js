@@ -13,7 +13,7 @@ function roleOf(u){return ['owner','admin','moderator'].includes(u?.role)?u.role
 function isAdminUser(u){return ['owner','admin'].includes(roleOf(u));}
 function voterGroup(u){if(u.status==='rejected')return 'rejected';if(u.status==='approved'&&u.review_flag==='suspect')return 'suspect';if(u.status==='approved')return 'approved';return null;}
 async function body(req){ try{return await req.json()}catch{return {}} }
-function validPartyLogo(value){const v=String(value||'').trim();return !v||(/^https:\/\/[^\\s'\"()<>]+$/i.test(v)&&v.length<=2000)||(/^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(v)&&v.length<=90000);}
+function validPartyLogo(value){const v=String(value||'').trim();return !v||/^https:\/\/[^\s'\"()<>]+$/i.test(v)||/^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(v);}
 function partyShade(hex,rank=0){if(!/^#[0-9a-fA-F]{6}$/.test(hex||''))return ['#315f98','#7893b5','#a9b9ce','#cbd5e1'][Math.min(rank,3)];const n=parseInt(hex.slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255,f=[0,.22,.42,.60,.72][Math.min(rank,4)];return '#'+[r,g,b].map(v=>Math.round(v+(255-v)*f).toString(16).padStart(2,'0')).join('');}
 function parseJson(value,fallback=null){try{return value?JSON.parse(value):fallback;}catch{return fallback;}}
 // Encerramento automático das votações internas após 48 horas.
