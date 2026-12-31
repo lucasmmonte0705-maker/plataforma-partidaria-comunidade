@@ -5,3 +5,5 @@ UPDATE parties
 SET former_acronym=acronym,
     acronym=acronym || ' [D-' || substr(id,1,8) || ']'
 WHERE status='dissolved' AND former_acronym IS NULL;
+
+-- Aplicação remota controlada pelo fluxo aplicar-e-publicar-0037.
