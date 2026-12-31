@@ -236,6 +236,18 @@ async function applyPartyMerger(env,merger,partyIds){
  for(const pid of partyIds)await env.DB.prepare("INSERT INTO party_messages(id,party_id,user_id,content,message_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(id(),pid,merger.proposer_user_id,'A fusão/incorporação partidária foi concluída.','system',JSON.stringify({event:'party_merger_completed',mergerId:merger.id||null,finalPartyId:finalId,operation:merger.operation})).run().catch(()=>{});
  return finalId;
 }
+async function finalizeExpiredPartyDescriptionProposals(env){
+ if(!await tableExists(env,'party_description_proposals'))return;
+ const {results=[]}=await env.DB.prepare("SELECT d.id,d.party_id,d.proposer_user_id,d.proposed_description,(SELECT COUNT(*) FROM party_description_proposal_votes v JOIN party_memberships m ON m.user_id=v.user_id AND m.party_id=d.party_id AND m.status='active' WHERE v.proposal_id=d.id AND v.vote='yes') AS yes_count,(SELECT COUNT(*) FROM party_description_proposal_votes v JOIN party_memberships m ON m.user_id=v.user_id AND m.party_id=d.party_id AND m.status='active' WHERE v.proposal_id=d.id AND v.vote='no') AS no_count FROM party_description_proposals d WHERE d.status='pending' AND julianday(d.expires_at)<=julianday('now') ORDER BY d.created_at LIMIT 50").all();
+ for(const d of results){
+  const yes=Number(d.yes_count||0),no=Number(d.no_count||0),outcome=yes>no?'approved':'rejected';
+  const changed=await env.DB.prepare("UPDATE party_description_proposals SET status=?,decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(outcome,d.id).run();
+  if(!Number(changed.meta?.changes||0))continue;
+  if(outcome==='approved')await env.DB.prepare("UPDATE parties SET description=? WHERE id=? AND status='active'").bind(d.proposed_description,d.party_id).run();
+  await env.DB.prepare("INSERT INTO party_messages(id,party_id,user_id,content,message_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(id(),d.party_id,d.proposer_user_id,'A votação da proposta de descrição terminou: '+(outcome==='approved'?'descrição aprovada e atualizada':'proposta rejeitada')+'.','system',JSON.stringify({event:'party_description_proposal_finished',proposalId:d.id,outcome,yesCount:yes,noCount:no})).run();
+  await audit(env,d.proposer_user_id,'party_description_proposal_'+outcome,'party',d.party_id,{proposalId:d.id,yesCount:yes,noCount:no});
+ }
+}
 async function finalizeExpiredPartyMergers(env){
  if(!await tableExists(env,'party_mergers'))return;
  const {results}=await env.DB.prepare("SELECT * FROM party_mergers WHERE status='pending' AND julianday(expires_at)<=julianday('now') ORDER BY created_at LIMIT 25").all();
@@ -926,6 +938,36 @@ async function route(req,env){
   const merger={operation,proposer_user_id:user.id,final_party_id:operation==='incorporation'?String(b.finalPartyId):null,new_name:b.name,new_acronym:b.acronym,new_official_number:b.officialNumber,new_description:b.description,new_logo_url:b.logoUrl,new_color_hex:b.colorHex};
   try{const finalId=await applyPartyMerger(env,merger,partyIds);await audit(env,user.id,'party_merger_admin_completed','party_merger',finalId,{operation,partyIds});return json({ok:true,message:'Operação concluída diretamente pelo proprietário.',finalPartyId:finalId});}catch(e){return err(e.message||'Não foi possível concluir a operação.',409);}
  }
+ // Edição direta da descrição pelo proprietário da plataforma.
+ const partyDescription=path.match(/^\/api\/parties\/([^/]+)\/description$/);
+ if(partyDescription&&method==='POST'){
+  const {response,user}=await requireAdmin(req,env);if(response)return response;if(roleOf(user)!=='owner')return err('Somente o proprietário pode editar diretamente a descrição.',403);
+  const b=await body(req),description=String(b.description||'').trim();if(description.length>4000)return err('A descrição pode ter no máximo 4.000 caracteres.');
+  const result=await env.DB.prepare("UPDATE parties SET description=? WHERE id=? AND status='active'").bind(description,partyDescription[1]).run();if(!result.meta?.changes)return err('Partido não encontrado ou inativo.',404);
+  await audit(env,user.id,'party_description_admin_updated','party',partyDescription[1]);return json({ok:true,description});
+ }
+ const partyDescriptionProposals=path.match(/^\/api\/parties\/([^/]+)\/description-proposals$/);
+ if(partyDescriptionProposals&&(method==='GET'||method==='POST')){
+  const {response,user}=await requireApproved(req,env);if(response)return response;
+  const member=await env.DB.prepare("SELECT 1 AS ok FROM party_memberships WHERE party_id=? AND user_id=? AND status='active'").bind(partyDescriptionProposals[1],user.id).first();if(!member)return err('Apenas filiados ativos podem acessar ou propor alterações.',403);
+  if(method==='GET'){const {results}=await env.DB.prepare("SELECT d.id,d.proposed_description,d.status,d.created_at,d.expires_at,d.decided_at,u.display_name AS proposer_name,(SELECT COUNT(*) FROM party_description_proposal_votes v WHERE v.proposal_id=d.id AND v.vote='yes') AS yes_count,(SELECT COUNT(*) FROM party_description_proposal_votes v WHERE v.proposal_id=d.id AND v.vote='no') AS no_count,(SELECT vote FROM party_description_proposal_votes v WHERE v.proposal_id=d.id AND v.user_id=?) AS my_vote FROM party_description_proposals d JOIN users u ON u.id=d.proposer_user_id WHERE d.party_id=? ORDER BY d.created_at DESC LIMIT 30").bind(user.id,partyDescriptionProposals[1]).all();return json({proposals:results||[]});}
+  const b=await body(req),description=String(b.description||'').trim();if(!description||description.length>4000)return err('A proposta precisa conter uma descrição de até 4.000 caracteres.');
+  const party=await env.DB.prepare("SELECT description FROM parties WHERE id=? AND status='active'").bind(partyDescriptionProposals[1]).first();if(!party)return err('Partido não encontrado ou inativo.',404);
+  const pending=await env.DB.prepare("SELECT id FROM party_description_proposals WHERE party_id=? AND status='pending' LIMIT 1").bind(partyDescriptionProposals[1]).first();if(pending)return err('Já existe uma proposta de descrição aguardando votação.');
+  const proposalId=id(),expiresAt=new Date(Date.now()+48*60*60*1000).toISOString();
+  await env.DB.prepare("INSERT INTO party_description_proposals(id,party_id,proposer_user_id,proposed_description,status,expires_at) VALUES(?,?,?,?,'pending',?)").bind(proposalId,partyDescriptionProposals[1],user.id,description,expiresAt).run();
+  await env.DB.prepare("INSERT INTO party_messages(id,party_id,user_id,content,message_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(id(),partyDescriptionProposals[1],user.id,'Nova proposta para alterar a descrição do partido. A votação ficará aberta por 48 horas.','decision',JSON.stringify({event:'party_description_proposal',proposalId})).run();
+  await audit(env,user.id,'party_description_proposed','party',partyDescriptionProposals[1],{proposalId});return json({ok:true,proposalId,expiresAt},201);
+ }
+ const partyDescriptionVote=path.match(/^\/api\/party-description-proposals\/([^/]+)\/vote$/);
+ if(partyDescriptionVote&&method==='POST'){
+  const {response,user}=await requireApproved(req,env);if(response)return response;const b=await body(req),vote=b.vote;
+  if(!['yes','no'].includes(vote))return err('Escolha voto favorável ou contrário.');
+  const proposal=await env.DB.prepare("SELECT d.id,d.party_id,d.status FROM party_description_proposals d WHERE d.id=?").bind(partyDescriptionVote[1]).first();if(!proposal||proposal.status!=='pending')return err('Esta proposta não está mais aberta para votação.',409);
+  const member=await env.DB.prepare("SELECT 1 AS ok FROM party_memberships WHERE party_id=? AND user_id=? AND status='active'").bind(proposal.party_id,user.id).first();if(!member)return err('Apenas filiados ativos podem votar.',403);
+  await env.DB.prepare("INSERT INTO party_description_proposal_votes(id,proposal_id,user_id,vote) VALUES(?,?,?,?) ON CONFLICT(proposal_id,user_id) DO UPDATE SET vote=excluded.vote").bind(id(),proposal.id,user.id,vote).run();
+  return json({ok:true});
+ }
  const partyBrand=path.match(/^\/api\/admin\/parties\/([^/]+)\/branding$/);if(partyBrand&&method==='POST'){
   const {response,user}=await requireAdmin(req,env);if(response)return response;const b=await body(req);const logo=String(b.logoUrl||'').trim();const color=String(b.colorHex||'').trim();if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');const number=String(b.officialNumber??'').trim();if(number){if(!/^[1-9][0-9]$/.test(number))return err('O número de legenda vai de 10 a 99.');const taken=await env.DB.prepare("SELECT acronym FROM parties WHERE official_number=? AND status='active' AND id<>?").bind(number,partyBrand[1]).first();if(taken)return err('O número '+number+' já é usado pelo '+taken.acronym+'.',409);}const result=await env.DB.prepare('UPDATE parties SET logo_url=?,color_hex=?,official_number=COALESCE(?,official_number) WHERE id=?').bind(logo||null,color||null,number||null,partyBrand[1]).run();if(!result.meta?.changes)return err('Partido não encontrado.',404);await audit(env,user.id,'party_branding_updated','party',partyBrand[1]);return json({ok:true});
  }
@@ -1320,5 +1362,5 @@ function withSecurityHeaders(response){
 }
 export default {
  async fetch(req,env){try{const response=new URL(req.url).pathname.startsWith('/api/')?await route(req,env):await env.ASSETS.fetch(req);return withSecurityHeaders(response);}catch(e){const requestId=crypto.randomUUID();console.error('Worker request failed',requestId,new URL(req.url).pathname,e?.stack||e);return withSecurityHeaders(json({error:'Erro interno do servidor.',requestId},500));}},
- async scheduled(controller,env,ctx){ctx.waitUntil(Promise.all([snapshotOpenElectionElectorates(env),snapshotOpenOpinionPollElectorates(env),closeExpiredInternalElections(env),closeExpiredGeneralElections(env),finalizeExpiredPartyVotes(env),finalizeExpiredPartyMergers(env)]).then(()=>sendElectionNotices(env)));}
+ async scheduled(controller,env,ctx){ctx.waitUntil(Promise.all([snapshotOpenElectionElectorates(env),snapshotOpenOpinionPollElectorates(env),closeExpiredInternalElections(env),closeExpiredGeneralElections(env),finalizeExpiredPartyVotes(env),finalizeExpiredPartyMergers(env),finalizeExpiredPartyDescriptionProposals(env)]).then(()=>sendElectionNotices(env)));}
 };
