@@ -13,6 +13,7 @@ function roleOf(u){return ['owner','admin','moderator'].includes(u?.role)?u.role
 function isAdminUser(u){return ['owner','admin'].includes(roleOf(u));}
 function voterGroup(u){if(u.status==='rejected')return 'rejected';if(u.status==='approved'&&u.review_flag==='suspect')return 'suspect';if(u.status==='approved')return 'approved';return null;}
 async function body(req){ try{return await req.json()}catch{return {}} }
+function validPartyLogo(value){const v=String(value||'').trim();return !v||(/^https:\/\/[^\\s'\"()<>]+$/i.test(v)&&v.length<=2000)||(/^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(v)&&v.length<=90000);}
 function partyShade(hex,rank=0){if(!/^#[0-9a-fA-F]{6}$/.test(hex||''))return ['#315f98','#7893b5','#a9b9ce','#cbd5e1'][Math.min(rank,3)];const n=parseInt(hex.slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255,f=[0,.22,.42,.60,.72][Math.min(rank,4)];return '#'+[r,g,b].map(v=>Math.round(v+(255-v)*f).toString(16).padStart(2,'0')).join('');}
 function parseJson(value,fallback=null){try{return value?JSON.parse(value):fallback;}catch{return fallback;}}
 // Encerramento automático das votações internas após 48 horas.
@@ -207,7 +208,7 @@ async function applyPartyMerger(env,merger,partyIds){
   const acronym=String(merger.new_acronym||'').trim().toUpperCase(),number=String(merger.new_official_number||'').trim();
   if(!String(merger.new_name||'').trim()||!acronym||acronym.length>12)throw new Error('Informe nome e sigla válidos para o novo partido.');
   if(number&&!/^[1-9][0-9]$/.test(number))throw new Error('O número de legenda deve ter dois dígitos, de 10 a 99.');
-  if(merger.new_logo_url&&!/^https:\/\//i.test(merger.new_logo_url))throw new Error('O logotipo precisa usar HTTPS.');
+  if(!validPartyLogo(merger.new_logo_url))throw new Error('Use um link HTTPS ou uma imagem WebP importada (máximo 90 KB).');
   if(merger.new_color_hex&&!/^#[0-9a-fA-F]{6}$/.test(merger.new_color_hex))throw new Error('Informe uma cor hexadecimal válida.');
   if(await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE status='active' AND upper(acronym)=?").bind(acronym).first())throw new Error('A sigla escolhida já está em uso.');
   if(number&&await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE official_number=? AND status='active'").bind(number).first())throw new Error('O número de legenda já está em uso.');
@@ -256,7 +257,7 @@ async function finalizeExpiredPartyProfileProposals(env){
   const yes=Number(d.yes_count||0),no=Number(d.no_count||0);let outcome=yes>no?'approved':'rejected',data=parseJson(d.proposed_data_json,{});
   if(outcome==='approved'){
    const acronym=String(data.acronym||'').trim().toUpperCase(),number=String(data.official_number||'').trim();
-   if(!data.name||!acronym||acronym.length>12||(number&&!/^([1-9][0-9])$/.test(number))|| (data.logo_url&&!/^https:\/\//i.test(data.logo_url)) || (data.color_hex&&!/^#[0-9a-fA-F]{6}$/.test(data.color_hex)))outcome='rejected';
+   if(!data.name||!acronym||acronym.length>12||(number&&!/^([1-9][0-9])$/.test(number))|| (!validPartyLogo(data.logo_url)) || (data.color_hex&&!/^#[0-9a-fA-F]{6}$/.test(data.color_hex)))outcome='rejected';
    if(outcome==='approved'&&await env.DB.prepare("SELECT 1 FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(d.party_id,acronym,number,number).first())outcome='rejected';
   }
   const changed=await env.DB.prepare("UPDATE party_profile_proposals SET status=?,decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(outcome,d.id).run();if(!Number(changed.meta?.changes||0))continue;
@@ -937,7 +938,7 @@ async function route(req,env){
  if(path==='/api/parties'&&method==='POST'){
   const {response,user}=await requireAdmin(req,env);if(response)return response;const b=await body(req);if(!b.name?.trim()||!b.acronym?.trim())return err('Informe nome e sigla.');
   const pid=id(),name=b.name.trim().slice(0,100),acronym=b.acronym.trim().toUpperCase().slice(0,12),number=String(b.officialNumber||'').trim();
-  const logo=String(b.logoUrl||'').trim();if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');const color=String(b.colorHex||'').trim();if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
+  const logo=String(b.logoUrl||'').trim();if(!validPartyLogo(logo))return err('Use um link HTTPS ou uma imagem WebP importada (máximo 90 KB).');const color=String(b.colorHex||'').trim();if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
   if(!/^[1-9][0-9]$/.test(number))return err('Escolha um número de legenda de 10 a 99.');
   if(await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE status='active' AND upper(acronym)=?").bind(acronym).first())return err('Já existe um partido com essa sigla.',409);
   const taken=await env.DB.prepare("SELECT acronym FROM parties WHERE official_number=? AND status='active'").bind(number).first();if(taken)return err('O número '+number+' já é usado pelo '+taken.acronym+'.',409);
@@ -963,7 +964,7 @@ async function route(req,env){
   if(!name||name.length>100||!acronym||acronym.length>12)return err('Informe nome e sigla válidos.');
   if(number&&!/^[1-9][0-9]$/.test(number))return err('O número de legenda deve ter dois dígitos, de 10 a 99.');
   if(description.length>4000)return err('A descrição pode ter no máximo 4.000 caracteres.');
-  if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');
+  if(!validPartyLogo(logo))return err('Use um link HTTPS ou uma imagem WebP importada (máximo 90 KB).');
   if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
   const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(partyProfile[1],acronym,number,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
   const r=await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=? WHERE id=? AND status='active'").bind(name,acronym,number,description,logo||null,color||null,partyProfile[1]).run();if(!r.meta?.changes)return err('Partido não encontrado ou inativo.',404);
@@ -991,7 +992,7 @@ async function route(req,env){
   if(!name||name.length>100||!acronym||acronym.length>12)return err('Informe nome e sigla válidos.');
   if(!/^[1-9][0-9]$/.test(number))return err('O número de legenda deve ter dois dígitos, de 10 a 99.');
   if(description.length>4000)return err('A descrição pode ter no máximo 4.000 caracteres.');
-  if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');
+  if(!validPartyLogo(logo))return err('Use um link HTTPS ou uma imagem WebP importada (máximo 90 KB).');
   if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
   const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(partyId,acronym,number,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
   if(await env.DB.prepare("SELECT 1 FROM party_profile_proposals WHERE party_id=? AND status IN ('pending_owner_review','pending')").bind(partyId).first())return err('Já existe uma proposta de alteração cadastral aguardando análise ou votação.',409);
@@ -1037,7 +1038,7 @@ async function route(req,env){
   return json({ok:true});
  }
  const partyBrand=path.match(/^\/api\/admin\/parties\/([^/]+)\/branding$/);if(partyBrand&&method==='POST'){
-  const {response,user}=await requireAdmin(req,env);if(response)return response;const b=await body(req);const logo=String(b.logoUrl||'').trim();const color=String(b.colorHex||'').trim();if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');const number=String(b.officialNumber??'').trim();if(number){if(!/^[1-9][0-9]$/.test(number))return err('O número de legenda vai de 10 a 99.');const taken=await env.DB.prepare("SELECT acronym FROM parties WHERE official_number=? AND status='active' AND id<>?").bind(number,partyBrand[1]).first();if(taken)return err('O número '+number+' já é usado pelo '+taken.acronym+'.',409);}const result=await env.DB.prepare('UPDATE parties SET logo_url=?,color_hex=?,official_number=COALESCE(?,official_number) WHERE id=?').bind(logo||null,color||null,number||null,partyBrand[1]).run();if(!result.meta?.changes)return err('Partido não encontrado.',404);await audit(env,user.id,'party_branding_updated','party',partyBrand[1]);return json({ok:true});
+  const {response,user}=await requireAdmin(req,env);if(response)return response;const b=await body(req);const logo=String(b.logoUrl||'').trim();const color=String(b.colorHex||'').trim();if(!validPartyLogo(logo))return err('Use um link HTTPS ou uma imagem WebP importada (máximo 90 KB).');if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');const number=String(b.officialNumber??'').trim();if(number){if(!/^[1-9][0-9]$/.test(number))return err('O número de legenda vai de 10 a 99.');const taken=await env.DB.prepare("SELECT acronym FROM parties WHERE official_number=? AND status='active' AND id<>?").bind(number,partyBrand[1]).first();if(taken)return err('O número '+number+' já é usado pelo '+taken.acronym+'.',409);}const result=await env.DB.prepare('UPDATE parties SET logo_url=?,color_hex=?,official_number=COALESCE(?,official_number) WHERE id=?').bind(logo||null,color||null,number||null,partyBrand[1]).run();if(!result.meta?.changes)return err('Partido não encontrado.',404);await audit(env,user.id,'party_branding_updated','party',partyBrand[1]);return json({ok:true});
  }
  if(path==='/api/me/parties'&&method==='GET'){const u=await currentUser(req,env);if(!u)return err('Faça login.',401);const current=await env.DB.prepare("SELECT p.id,p.name,p.acronym,p.logo_url,m.role,m.decided_at FROM party_memberships m JOIN parties p ON p.id=m.party_id WHERE m.user_id=? AND m.status='active'").bind(u.id).first();return json({current:current||null,waitUntil:await waitUntil(env,u.id),history:await partyHistory(env,u.id)});}
  if(path==='/api/me/parties/leave'&&method==='POST'){const u=await currentUser(req,env);if(!u)return err('Faça login.',401);const m=await env.DB.prepare("SELECT id,party_id,decided_at FROM party_memberships WHERE user_id=? AND status='active'").bind(u.id).first();if(!m)return err('Você não está filiado a um partido.');const testAccount=await env.DB.prepare('SELECT 1 AS ok FROM test_profile_accounts WHERE user_id=?').bind(u.id).first().catch(()=>null);const running=await env.DB.prepare("SELECT e.title FROM candidacies c JOIN elections e ON e.id=c.election_id WHERE c.user_id=? AND c.status IN ('pending','approved') AND e.status NOT IN ('cancelled','closed') AND julianday(e.ends_at)>julianday('now') LIMIT 1").bind(u.id).first();if(running&&!testAccount)return err('Você é candidato em "'+running.title+'" e só pode sair do partido após o fim da eleição.');await env.DB.prepare("UPDATE party_memberships SET status='ended',role='member' WHERE id=?").bind(m.id).run();await env.DB.prepare('UPDATE parties SET president_user_id=NULL WHERE id=? AND president_user_id=?').bind(m.party_id,u.id).run();await audit(env,u.id,'party_left','party',m.party_id);return json({message:testAccount?'Você saiu do partido. Pode entrar em outro imediatamente.':(['owner','admin'].includes(u.role)||u.is_admin?'Você saiu do partido. Já pode solicitar filiação em outro.':'Você saiu do partido. Poderá entrar em outro daqui a 3 dias.')});}
