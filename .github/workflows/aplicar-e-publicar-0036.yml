@@ -1,5 +1,9 @@
 name: Aplicar atualização cadastral dos partidos (0036)
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/aplicar-e-publicar-0036.yml'
   workflow_dispatch:
     inputs:
       confirmacao:
@@ -13,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   aplicar-e-publicar:
-    if: ${{ inputs.confirmacao == 'APLICAR-0036' }}
+    if: ${{ github.event_name == 'push' || inputs.confirmacao == 'APLICAR-0036' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
