@@ -1,5 +1,9 @@
 name: Corrigir presidência órfã e ativar votação de descrição (0034–0035)
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/aplicar-e-publicar-0035.yml'
   workflow_dispatch:
     inputs:
       confirmacao:
@@ -13,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   aplicar-e-publicar:
-    if: ${{ inputs.confirmacao == 'APLICAR-E-PUBLICAR-0035' }}
+    if: ${{ github.event_name == 'push' || inputs.confirmacao == 'APLICAR-E-PUBLICAR-0035' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
