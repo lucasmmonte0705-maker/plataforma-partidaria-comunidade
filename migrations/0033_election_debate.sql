@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS election_questions (id TEXT PRIMARY KEY, election_id TEXT NOT NULL REFERENCES elections(id) ON DELETE CASCADE, candidacy_id TEXT NOT NULL REFERENCES candidacies(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, question TEXT NOT NULL, answer TEXT, answered_at TEXT, created_at TEXT NOT NULL);

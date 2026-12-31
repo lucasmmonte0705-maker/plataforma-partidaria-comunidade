@@ -197,6 +197,74 @@ async function expireStaleTestProfiles(env,ownerId){
   await audit(env,ownerId,'test_profile_expired','user',session.test_user_id,{slot:session.slot});
  }
 }
+const PARTY_COLORS={PT:'#c4122d',PL:'#1f3f8f',MDB:'#2e9e44',PSDB:'#0a6fc2',PSOL:'#f2b90f',PSD:'#f28c28',PP:'#3aa0d8',PDT:'#b5173a',PSB:'#f4a300',NOVO:'#f26b21',REPUBLICANOS:'#1561a9','UNIÃO':'#1c2f6b',PODE:'#2bb3a3',PCdoB:'#a80f1c',PV:'#1f8a3b',REDE:'#1aa39a',CIDADANIA:'#e0447c',AVANTE:'#e8731a',SOLIDARIEDADE:'#f36f21',PRD:'#2a5caa',DC:'#2453a6',PSTU:'#9e1b1b',PCB:'#8c0d0d',PCO:'#6e0b0b',UP:'#3a1d1d',AGIR:'#1d7f8c',MOBILIZA:'#d63a2f',PRTB:'#0f7a4a',DEMOCRATA:'#4a5d7e','MISSÃO':'#d6a400'};
+// Avisos automáticos de eleição. O id fixo impede que o mesmo aviso seja enviado duas vezes.
+async function sendElectionNotices(env){
+ if(!await tableExists(env,'system_messages'))return;
+ const {results}=await env.DB.prepare("SELECT id,title,election_type,party_id,status,starts_at,ends_at,second_round_ends_at,current_round,rules_json FROM elections WHERE status NOT IN ('draft','cancelled') AND julianday(COALESCE(second_round_ends_at,ends_at))>julianday('now','-1 day') AND julianday(starts_at)<=julianday('now')").all();
+ const t=Date.now();
+ for(const e of results||[]){try{
+  const round=Number(e.current_round||1),end=Date.parse(round===2?e.second_round_ends_at:e.ends_at),open=e.status!=='closed'&&t<end&&(round===1||e.status==='voting');
+  let kind='',subject='',content='';
+  if(open&&end-t<=3600000){kind='last-hour-'+round;subject='Falta menos de 1 hora';content='A votação de “'+e.title+'” termina em menos de 1 hora.';}
+  else if(open){kind='open-'+round;subject='Votação aberta';content='A votação de “'+e.title+'” está aberta.';}
+  else if(e.status==='closed'){kind='result';subject='Resultado disponível';content='O resultado de “'+e.title+'” já está disponível na aba Eleições.';}
+  if(!kind)continue;
+  const rules=parseJson(e.rules_json,{})||{},ufs=Array.isArray(rules.allowedUFs)?rules.allowedUFs.filter(uf=>UFS.has(uf)):[];
+  let where="u.status='approved' AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=u.id)",binds=[];
+  if(e.election_type==='internal'){where+=" AND EXISTS(SELECT 1 FROM party_memberships m WHERE m.user_id=u.id AND m.party_id=? AND m.status='active')";binds.push(e.party_id);}
+  else if(ufs.length&&kind!=='result'){where+=' AND u.uf IN ('+ufs.map(()=>'?').join(',')+')';binds.push(...ufs);}
+  await env.DB.prepare("INSERT OR IGNORE INTO system_messages(id,recipient_user_id,sender_role,sender_label,subject,content,message_type) SELECT 'auto-'||?||'-'||u.id,u.id,'system','Aviso automático',?,?,'election' FROM users u WHERE "+where).bind(kind+'-'+e.id,subject,content,...binds).run();
+ }catch(error){console.error('Falha ao enviar avisos da eleição',e.id,error?.stack||error);}}
+}
+let debateReady=false;
+async function ensureDebateTable(env){if(debateReady)return;await env.DB.prepare('CREATE TABLE IF NOT EXISTS election_questions (id TEXT PRIMARY KEY, election_id TEXT NOT NULL REFERENCES elections(id) ON DELETE CASCADE, candidacy_id TEXT NOT NULL REFERENCES candidacies(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, question TEXT NOT NULL, answer TEXT, answered_at TEXT, created_at TEXT NOT NULL)').run();debateReady=true;}
+async function debateRoute(req,env,path,method){
+ const view=path.match(/^\/api\/elections\/([^/]+)\/debate$/),statement=path.match(/^\/api\/elections\/([^/]+)\/debate\/statement$/),ask=path.match(/^\/api\/elections\/([^/]+)\/debate\/questions$/),answer=path.match(/^\/api\/debate\/questions\/([^/]+)\/(answer|delete)$/);
+ if(!view&&!statement&&!ask&&!answer)return null;
+ await ensureDebateTable(env);
+ const viewer=await currentUser(req,env);
+ const mayTakePart=viewer&&!activeBan(viewer)&&(viewer.status==='approved'||roleOf(viewer)==='owner');
+ const electionId=view?.[1]||statement?.[1]||ask?.[1]||(await env.DB.prepare('SELECT election_id FROM election_questions WHERE id=?').bind(answer[1]).first())?.election_id;
+ const e=electionId&&await env.DB.prepare("SELECT id,title,status,election_type,party_id,ends_at,second_round_ends_at FROM elections WHERE id=? AND status NOT IN ('draft','cancelled')").bind(electionId).first();
+ if(!e)return err('Debate não encontrado.',404);
+ if(e.election_type==='internal'&&!(mayTakePart&&await env.DB.prepare("SELECT 1 AS ok FROM party_memberships WHERE user_id=? AND party_id=? AND status='active'").bind(viewer.id,e.party_id).first()))return err('Este debate é restrito aos filiados do partido.',403);
+ const open=e.status!=='closed'&&Date.now()<Date.parse(e.second_round_ends_at||e.ends_at);
+ if(view&&method==='GET'){
+  const {results:candidates}=await env.DB.prepare("SELECT c.id,c.user_id,c.statement,u.display_name,u.avatar_url,p.acronym FROM candidacies c JOIN users u ON u.id=c.user_id LEFT JOIN parties p ON p.id=c.party_id WHERE c.election_id=? AND c.status='approved' ORDER BY u.display_name").bind(e.id).all();
+  const {results:questions}=await env.DB.prepare('SELECT q.id,q.candidacy_id,q.user_id,q.question,q.answer,q.created_at,u.display_name FROM election_questions q JOIN users u ON u.id=q.user_id WHERE q.election_id=? ORDER BY q.created_at DESC LIMIT 300').bind(e.id).all();
+  return json({election:{id:e.id,title:e.title},open,canAsk:!!(open&&mayTakePart&&viewer.review_flag!=='suspect'),viewerId:viewer?.id||null,isAdmin:!!(viewer&&isAdminUser(viewer)),candidates,questions});
+ }
+ if(method!=='POST')return err('Método não permitido.',405);
+ if(!mayTakePart)return err('Entre com uma conta aprovada para participar do debate.',401);
+ const b=await body(req);
+ if(answer&&answer[2]==='delete'){
+  const q=await env.DB.prepare('SELECT user_id FROM election_questions WHERE id=?').bind(answer[1]).first();if(q.user_id!==viewer.id&&!isAdminUser(viewer))return err('Você não pode apagar esta pergunta.',403);
+  await env.DB.prepare('DELETE FROM election_questions WHERE id=?').bind(answer[1]).run();await audit(env,viewer.id,'debate_question_deleted','question',answer[1]);return json({ok:true});
+ }
+ if(!open)return err('O debate desta eleição já foi encerrado.',409);
+ if(answer){
+  const text=String(b.answer||'').trim().slice(0,1500);if(text.length<2)return err('Escreva a resposta.');
+  const r=await env.DB.prepare('UPDATE election_questions SET answer=?,answered_at=? WHERE id=? AND candidacy_id IN (SELECT id FROM candidacies WHERE user_id=?)').bind(text,now(),answer[1],viewer.id).run();
+  if(!r.meta?.changes)return err('Somente o candidato pode responder.',403);return json({ok:true});
+ }
+ if(statement){
+  const text=String(b.statement||'').trim().slice(0,3000);
+  const r=await env.DB.prepare("UPDATE candidacies SET statement=? WHERE election_id=? AND user_id=? AND status='approved'").bind(text,e.id,viewer.id).run();
+  if(!r.meta?.changes)return err('Você não é candidato nesta eleição.',403);return json({ok:true});
+ }
+ if(viewer.review_flag==='suspect')return err('Sua conta não pode enviar perguntas.',403);
+ const question=String(b.question||'').trim().slice(0,500);if(question.length<5)return err('Escreva uma pergunta com pelo menos 5 caracteres.');
+ const c=await env.DB.prepare("SELECT id FROM candidacies WHERE id=? AND election_id=? AND status='approved'").bind(String(b.candidacyId||''),e.id).first();if(!c)return err('Candidatura não encontrada.',404);
+ const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM election_questions WHERE election_id=? AND user_id=?').bind(e.id,viewer.id).first();if(Number(count?.n||0)>=5)return err('Limite de 5 perguntas por eleição.',429);
+ await env.DB.prepare('INSERT INTO election_questions(id,election_id,candidacy_id,user_id,question,created_at) VALUES(?,?,?,?,?,?)').bind(id(),e.id,c.id,viewer.id,question,now()).run();
+ return json({ok:true},201);
+}
+async function partyRanking(env){
+ // Só eleições encerradas entram na soma, para não revelar apuração em andamento.
+ const {results}=await env.DB.prepare("SELECT p.id,p.acronym,p.name,p.logo_url,p.color_hex,(SELECT COUNT(*) FROM party_memberships m WHERE m.party_id=p.id AND m.status='active') AS members,(SELECT COUNT(*) FROM party_election_wins w JOIN elections e ON e.id=w.election_id WHERE w.party_id=p.id AND e.status='closed') AS wins,(SELECT COUNT(*) FROM election_ballot_choices bc JOIN candidacies c ON c.id=bc.candidacy_id JOIN elections e ON e.id=c.election_id WHERE c.party_id=p.id AND e.status='closed' AND e.election_type='general')+(SELECT COUNT(*) FROM election_ballot_party_choices pc JOIN election_ballots b ON b.id=pc.ballot_id JOIN elections e ON e.id=b.election_id WHERE pc.party_id=p.id AND e.status='closed' AND e.election_type='general') AS votes FROM parties p WHERE p.status='active'").all();
+ return json({parties:(results||[]).map(p=>({...p,color_hex:p.color_hex||PARTY_COLORS[p.acronym]||null})).filter(p=>p.members||p.wins||p.votes).sort((a,b)=>b.wins-a.wins||b.votes-a.votes||b.members-a.members)});
+}
 async function route(req,env){
  const url=new URL(req.url), path=url.pathname, method=req.method;
  // Protege operações que alteram dados contra requisições de outros sites.
@@ -205,6 +273,8 @@ async function route(req,env){
   const fetchSite=req.headers.get('sec-fetch-site');
   if((origin&&origin!==url.origin)||fetchSite==='cross-site'||(!origin&&fetchSite!=='same-origin'))return err('Origem da requisição não permitida.',403);
  }
+ const debate=await debateRoute(req,env,path,method);if(debate)return debate;
+ if(path==='/api/public/party-ranking'&&method==='GET')return partyRanking(env);
  if(path==='/api/system/messages'&&method==='GET'){
   const {response,user}=await requireApproved(req,env);if(response)return response;
   if(!await tableExists(env,'system_messages'))return err('As mensagens oficiais aguardam a atualização 0020 do banco.',503);
@@ -464,7 +534,7 @@ async function route(req,env){
  if(mode==='public'&&(b._legacyTable==='votes'||b._legacyTable==='anonymous_votes')){voterList.push({voteType:b.vote_type||'valid',voter:b._legacyTable==='votes'?(b.voter_display_name||'Participante'):'Visitante sem conta',uf:b._legacyTable==='votes'?(b.voter_uf||null):null,candidates:b.candidate_name?[b.candidate_name]:[]});}else if(mode==='public'){voterList.push({voteType:b.vote_type||'valid',voter:b.voter_user_id?(b.voter_display_name||'Participante'):'Visitante sem conta',uf:b.voter_user_id?(b.voter_uf||null):null,candidates:choiceNamesByBallot[b.id]||[],parties:partyNamesByBallot[b.id]||[],blankVotes:Number(b.blank_votes||0),nullVotes:Number(b.null_votes||0)});}}
  const totalSelections=Object.values(tally).reduce((a,b)=>a+b,0)+Object.values(partyTally).reduce((a,b)=>a+b,0),{results:cRows}=await env.DB.prepare("SELECT c.id,c.user_id,c.party_id,c.statement,u.display_name,u.avatar_url,u.created_at AS account_created_at,p.acronym,p.logo_url,p.color_hex FROM candidacies c JOIN users u ON u.id=c.user_id LEFT JOIN parties p ON p.id=c.party_id WHERE c.election_id=? AND c.status='approved' AND u.status='approved' AND (?=1 OR EXISTS(SELECT 1 FROM election_runoff_candidates rc WHERE rc.election_id=c.election_id AND rc.candidacy_id=c.id)) ORDER BY u.display_name").bind(e.id,roundNumber).all(),palette=['#315f98','#b76b4c','#3c927f','#8b72b5','#c28a32','#527d9b','#bb6683','#738a45','#8b6a54','#4c7cbb'];
  const validSelections=Object.values(tally).reduce((a,b)=>a+b,0)+Object.values(partyTally).reduce((a,b)=>a+b,0);// Regra da plataforma: em empate de votos, a conta criada primeiro tem prioridade; se os registros tiverem o mesmo instante, o empate permanece.
- const accountDateCompare=(a,b)=>{const x=String(a?.account_created_at||''),y=String(b?.account_created_at||'');return x&&y?x.localeCompare(y):0;};const candidateRankCompare=(a,b)=>Number(b.votes||0)-Number(a.votes||0)||accountDateCompare(a,b)||String(a.display_name||'').localeCompare(String(b.display_name||''));const sameAccountCreation=(a,b)=>String(a?.account_created_at||'')===String(b?.account_created_at||'');const candidates=cRows.map(c=>({...c,color:c.color_hex||palette[0],votes:tally[c.id]||0,percentage:validSelections?Math.round((tally[c.id]||0)*1000/validSelections)/10:0})).sort(candidateRankCompare);for(const c of candidates){const rank=candidates.filter(x=>x.party_id===c.party_id&&x.votes>c.votes).length;c.color=partyShade(c.color_hex,rank);}const stateResults={};
+ const accountDateCompare=(a,b)=>{const x=String(a?.account_created_at||''),y=String(b?.account_created_at||'');return x&&y?x.localeCompare(y):0;};const candidateRankCompare=(a,b)=>Number(b.votes||0)-Number(a.votes||0)||accountDateCompare(a,b)||String(a.display_name||'').localeCompare(String(b.display_name||''));const sameAccountCreation=(a,b)=>String(a?.account_created_at||'')===String(b?.account_created_at||'');const candidates=cRows.map(c=>({...c,color:c.color_hex||PARTY_COLORS[c.acronym]||palette[0],votes:tally[c.id]||0,percentage:validSelections?Math.round((tally[c.id]||0)*1000/validSelections)/10:0})).sort(candidateRankCompare);for(const c of candidates){const rank=candidates.filter(x=>x.party_id===c.party_id&&x.votes>c.votes).length;c.color=partyShade(c.color_hex||PARTY_COLORS[c.acronym],rank);}const stateResults={};
  const partyMap=new Map();for(const c of candidates){const pid=c.party_id||'__no_party__';if(!partyMap.has(pid))partyMap.set(pid,{id:c.party_id||null,name:c.acronym||'Sem partido',votes:0,personalVotes:0,legendVotes:0,candidates:[]});const p=partyMap.get(pid);p.votes+=Number(c.votes||0);p.personalVotes+=Number(c.votes||0);p.candidates.push(c);}for(const [pid,v] of Object.entries(partyTally)){if(!partyMap.has(pid)){const party=await env.DB.prepare('SELECT id,name,acronym FROM parties WHERE id=?').bind(pid).first();if(party)partyMap.set(pid,{id:party.id,name:party.acronym||party.name||'Partido',votes:0,personalVotes:0,legendVotes:0,candidates:[]});}if(partyMap.has(pid)){partyMap.get(pid).votes+=Number(v||0);partyMap.get(pid).legendVotes+=Number(v||0);}}
  const partyResults=[...partyMap.values()].map(p=>({...p,percentage:totalSelections?Math.round(p.votes*1000/totalSelections)/10:0})).sort((a,b)=>b.votes-a.votes||String(a.name).localeCompare(String(b.name)));
  const winnersCount=Math.max(1,Math.min(candidates.length||1,Number(rules.winnersCount)||1));let winners=[],winnersFinalized=false,tieBreakApplied=false,coalitionResults=[],legendAllocationGroups=[],myCandidacyId=null,myTransferAuthorizations=[],transferFeatureEnabled=false;
@@ -559,7 +629,7 @@ async function route(req,env){
    for(const x of shares)if(x.base)localLegendByCandidate.set(x.id,(localLegendByCandidate.get(x.id)||0)+x.base);
   }
   const localCandidates=candidates.map(c=>{const ownVotes=Number(counts[c.id]||0),legendVotes=Number(localLegendByCandidate.get(c.id)||0),votes=ownVotes+legendVotes;return {...c,votes,voluntaryVotes:ownVotes,legendVotesAllocated:legendVotes,transferredVotesIn:0,transferredVotesOut:0,percentage:total?Math.round(votes*1000/total)/10:0};}).sort((a,b)=>b.votes-a.votes);
-  for(const c of localCandidates){const rank=localCandidates.filter(x=>x.party_id===c.party_id&&x.votes>c.votes).length;c.color=partyShade(c.color_hex,rank);}
+  for(const c of localCandidates){const rank=localCandidates.filter(x=>x.party_id===c.party_id&&x.votes>c.votes).length;c.color=partyShade(c.color_hex||PARTY_COLORS[c.acronym],rank);}
   const localParties=partyResults.map(p=>{const partyCandidates=localCandidates.filter(c=>c.party_id===p.id),legendVotes=localPartyTally[p.id]||0,votes=partyCandidates.length?partyCandidates.reduce((n,c)=>n+Number(c.votes||0),0):legendVotes;return {...p,votes,legendVotes,percentage:total?Math.round(votes*1000/total)/10:0,candidates:partyCandidates};}).sort((a,b)=>b.votes-a.votes);
   stateResults[uf]={totalVotes:total,candidates:localCandidates,parties:localParties,blankVotes:stateInvalidTotals[uf]?.blankVotes||0,nullVotes:stateInvalidTotals[uf]?.nullVotes||0,ballots:stateBallotTotals[uf]||0,totalBallots:allBallotsByUF[uf]||0,eligibleVoters:electorateByUF[uf]?.eligible??null,abstentions:electorateByUF[uf]?Math.max(0,electorateByUF[uf].eligible-electorateByUF[uf].voted):null,abstentionsAvailable:stateAbstentionsAvailable,counting:progress<1};
  }
@@ -1155,5 +1225,5 @@ function withSecurityHeaders(response){
 }
 export default {
  async fetch(req,env){try{const response=new URL(req.url).pathname.startsWith('/api/')?await route(req,env):await env.ASSETS.fetch(req);return withSecurityHeaders(response);}catch(e){const requestId=crypto.randomUUID();console.error('Worker request failed',requestId,new URL(req.url).pathname,e?.stack||e);return withSecurityHeaders(json({error:'Erro interno do servidor.',requestId},500));}},
- async scheduled(controller,env,ctx){ctx.waitUntil(Promise.all([snapshotOpenElectionElectorates(env),snapshotOpenOpinionPollElectorates(env),closeExpiredInternalElections(env),closeExpiredGeneralElections(env),finalizeExpiredPartyVotes(env)]));}
+ async scheduled(controller,env,ctx){ctx.waitUntil(Promise.all([snapshotOpenElectionElectorates(env),snapshotOpenOpinionPollElectorates(env),closeExpiredInternalElections(env),closeExpiredGeneralElections(env),finalizeExpiredPartyVotes(env)]).then(()=>sendElectionNotices(env)));}
 };
