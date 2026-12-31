@@ -213,6 +213,9 @@ async function applyPartyMerger(env,merger,partyIds){
   finalId=id();
   await env.DB.prepare("INSERT INTO parties(id,name,acronym,description,logo_url,color_hex,official_number,created_by,president_user_id) VALUES(?,?,?,?,?,?,?,?,NULL)").bind(finalId,String(merger.new_name).trim().slice(0,100),acronym,String(merger.new_description||'').slice(0,4000),merger.new_logo_url||null,merger.new_color_hex||null,number||null,merger.proposer_user_id).run();
  }else if(!partyIds.includes(finalId))throw new Error('O partido escolhido para permanecer não participa da operação.');
+ const finalParty=await env.DB.prepare('SELECT name,acronym FROM parties WHERE id=?').bind(finalId).first();
+ if(!finalParty)throw new Error('Partido que permanecerá não foi encontrado.');
+ const dissolutionReason=merger.operation==='fusion'?'Extinto por fusão partidária, que criou '+finalParty.name+' ('+finalParty.acronym+').':'Incorporado ao partido '+finalParty.name+' ('+finalParty.acronym+'), que permaneceu ativo após a operação.';
  for(const pid of partyIds){
   if(pid===finalId)continue;
   const {results:members}=await env.DB.prepare("SELECT id,user_id FROM party_memberships WHERE party_id=? AND status='active'").bind(pid).all();
@@ -226,7 +229,7 @@ async function applyPartyMerger(env,merger,partyIds){
    if(!existing)await env.DB.prepare("INSERT INTO membership_history(user_id,party_id,joined_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))").bind(m.user_id,finalId).run();
   }
   await env.DB.prepare("UPDATE party_memberships SET status='ended',role='member',decided_at=CURRENT_TIMESTAMP,decided_by=? WHERE party_id=? AND status='pending'").bind(merger.proposer_user_id,pid).run();
-  await env.DB.prepare("UPDATE parties SET status='dissolved',dissolved_at=CURRENT_TIMESTAMP,dissolution_reason=?,president_user_id=NULL WHERE id=? AND status='active'").bind(merger.operation==='fusion'?'Fusão partidária; novo partido criado.':'Incorporado ao partido '+finalId+'.',pid).run();
+  await env.DB.prepare("UPDATE parties SET status='dissolved',dissolved_at=CURRENT_TIMESTAMP,dissolution_reason=?,president_user_id=NULL WHERE id=? AND status='active'").bind(dissolutionReason,pid).run();
  }
  await env.DB.prepare("UPDATE parties SET president_user_id=NULL WHERE id=? AND president_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM party_memberships m WHERE m.party_id=parties.id AND m.user_id=parties.president_user_id AND m.status='active')").bind(finalId).run();
  if(merger.id)await env.DB.prepare("UPDATE party_mergers SET status='completed',final_party_id=?,decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(finalId,merger.id).run();
