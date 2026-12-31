@@ -208,7 +208,7 @@ async function applyPartyMerger(env,merger,partyIds){
   if(number&&!/^[1-9][0-9]$/.test(number))throw new Error('O número de legenda deve ter dois dígitos, de 10 a 99.');
   if(merger.new_logo_url&&!/^https:\/\//i.test(merger.new_logo_url))throw new Error('O logotipo precisa usar HTTPS.');
   if(merger.new_color_hex&&!/^#[0-9a-fA-F]{6}$/.test(merger.new_color_hex))throw new Error('Informe uma cor hexadecimal válida.');
-  if(await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE upper(acronym)=?").bind(acronym).first())throw new Error('A sigla escolhida já está em uso.');
+  if(await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE status='active' AND upper(acronym)=?").bind(acronym).first())throw new Error('A sigla escolhida já está em uso.');
   if(number&&await env.DB.prepare("SELECT 1 AS ok FROM parties WHERE official_number=? AND status='active'").bind(number).first())throw new Error('O número de legenda já está em uso.');
   finalId=id();
   await env.DB.prepare("INSERT INTO parties(id,name,acronym,description,logo_url,color_hex,official_number,created_by,president_user_id) VALUES(?,?,?,?,?,?,?,?,NULL)").bind(finalId,String(merger.new_name).trim().slice(0,100),acronym,String(merger.new_description||'').slice(0,4000),merger.new_logo_url||null,merger.new_color_hex||null,number||null,merger.proposer_user_id).run();
@@ -938,7 +938,7 @@ async function route(req,env){
   const pid=id(),name=b.name.trim().slice(0,100),acronym=b.acronym.trim().toUpperCase().slice(0,12),number=String(b.officialNumber||'').trim();
   const logo=String(b.logoUrl||'').trim();if(logo&&!/^https:\/\//i.test(logo))return err('O logotipo precisa usar HTTPS.');const color=String(b.colorHex||'').trim();if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
   if(!/^[1-9][0-9]$/.test(number))return err('Escolha um número de legenda de 10 a 99.');
-  if(await env.DB.prepare('SELECT 1 AS ok FROM parties WHERE upper(acronym)=?').bind(acronym).first())return err('Já existe um partido com essa sigla.',409);
+  if(await env.DB.prepare('SELECT 1 AS ok FROM parties WHERE status='active' AND upper(acronym)=?').bind(acronym).first())return err('Já existe um partido com essa sigla.',409);
   const taken=await env.DB.prepare("SELECT acronym FROM parties WHERE official_number=? AND status='active'").bind(number).first();if(taken)return err('O número '+number+' já é usado pelo '+taken.acronym+'.',409);
   // Criar um partido não filia automaticamente o criador nem o nomeia presidente.
   try{await env.DB.prepare('INSERT INTO parties(id,name,acronym,description,logo_url,color_hex,official_number,created_by,president_user_id) VALUES(?,?,?,?,?,?,?,?,NULL)').bind(pid,name,acronym,String(b.description||'').slice(0,4000),logo||null,color||null,number,user.id).run();}catch(e){console.error('Falha ao criar partido',e?.stack||e);return err('Não foi possível criar o partido.',500);}
