@@ -1248,11 +1248,13 @@ if(partyChoices.length&&!rules.allowExtraCandidates)return err('Esta eleição n
   if(!target)return err('Usuário não encontrado ou não aprovado.',404);
   const party=await env.DB.prepare("SELECT id,name,acronym FROM parties WHERE id=? AND status='active'").bind(partyId).first();
   if(!party)return err('Partido não encontrado ou inativo.',404);
-  const active=await env.DB.prepare("SELECT id,party_id FROM party_memberships WHERE user_id=? AND status='active' LIMIT 1").bind(targetId).first();
+  const active=await env.DB.prepare("SELECT id,party_id,decided_at FROM party_memberships WHERE user_id=? AND status='active' LIMIT 1").bind(targetId).first();
   if(active?.party_id===partyId)return json({ok:true,message:target.display_name+' já está filiado ao '+party.acronym+'.',unchanged:true});
   try{
    if(active){
-    await env.DB.prepare("UPDATE membership_history SET left_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE user_id=? AND party_id=? AND left_at IS NULL").bind(targetId,active.party_id).run().catch(()=>{});
+    const previousHistory=await env.DB.prepare("SELECT id FROM membership_history WHERE user_id=? AND party_id=? AND left_at IS NULL LIMIT 1").bind(targetId,active.party_id).first();
+    if(previousHistory)await env.DB.prepare("UPDATE membership_history SET left_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?").bind(previousHistory.id).run();
+    else await env.DB.prepare("INSERT INTO membership_history(user_id,party_id,joined_at,left_at) VALUES(?,?,COALESCE(?,strftime('%Y-%m-%dT%H:%M:%SZ','now')),strftime('%Y-%m-%dT%H:%M:%SZ','now'))").bind(targetId,active.party_id,active.decided_at||null).run();
     await env.DB.prepare("UPDATE party_memberships SET status='ended',role='member',decided_at=CURRENT_TIMESTAMP,decided_by=? WHERE id=?").bind(user.id,active.id).run();
     await env.DB.prepare("UPDATE parties SET president_user_id=NULL WHERE id=? AND president_user_id=?").bind(active.party_id,targetId).run();
    }
