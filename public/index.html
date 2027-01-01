@@ -489,6 +489,41 @@ tr:last-child td{border-bottom:0}
 .party-discord-nav{background:#202b3d;color:#dce5f0;padding:16px 12px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .party-discord-server{display:flex;align-items:center;gap:11px;padding:5px 8px 17px;border-bottom:1px solid #ffffff1c;margin-bottom:9px}.party-server-mark{width:38px;height:38px;border-radius:12px;background:#40536f;display:grid;place-items:center;font-weight:800;color:#fff}.party-discord-server b,.party-discord-server small{display:block}.party-discord-server b{font-size:14px}.party-discord-server small{font-size:10px;color:#aab7c9;margin-top:3px}.party-nav-caption{font-size:9px;letter-spacing:1.3px;color:#9aa9bd;padding:12px 9px 5px;font-weight:700}.party-discord-navitem{width:100%;border:0;background:transparent;color:#b9c5d5;border-radius:8px;padding:11px 10px;display:flex;align-items:center;gap:11px;text-align:left;font:600 12px Arial;cursor:pointer;transition:background .15s,color .15s}.party-discord-navitem:hover{background:#ffffff12;color:#fff}.party-discord-navitem.active{background:#3b4c65;color:#fff}.party-nav-icon{width:19px;text-align:center;font-size:17px;color:inherit}.party-nav-note{margin-top:auto;border-top:1px solid #ffffff1c;padding:14px 8px 3px}.party-nav-note b,.party-nav-note small{display:block}.party-nav-note b{font-size:11px}.party-nav-note small{font-size:10px;line-height:1.5;color:#aab7c9;margin-top:5px}.party-discord-content{min-width:0;padding:18px;background:#f5f7fa}.party-discord-view{min-width:0;min-height:100%;background:#fff;border:1px solid #e1e6ee;border-radius:12px;padding:18px;box-shadow:0 2px 8px #15223808}.party-discord-view[hidden]{display:none!important}.party-discord-view>.discord-channel-head{margin:-18px -18px 0;padding:0 18px;border-bottom:1px solid #e6eaf0;border-radius:12px 12px 0 0}.party-discord-view>#partyChatMessages{max-height:470px;min-height:300px;background:#fff}.party-discord-view>#partyChatForm{margin:0 -18px -18px}.party-discord-view>#partyDecisionForm{margin-bottom:18px;border:1px solid #e5e9ef;border-radius:10px;flex-wrap:wrap}.party-discord-view>#partyDecisionForm select{min-width:160px;flex:1}.party-discord-view>h3{margin:22px 0 10px;padding-bottom:8px;border-bottom:1px solid #e8ecf2;font-size:15px}.party-discord-view>.request-card{margin:9px 0}.party-discord-view>.panel{margin:12px 0!important}.party-discord-view .party-tools-grid{grid-template-columns:minmax(0,1fr)}.party-discord-view .discord-channel-head{flex-wrap:wrap;height:auto;min-height:58px;padding-top:10px;padding-bottom:10px}.party-discord-view .discord-channel-head span{flex:1;min-width:120px}.party-discord-view .discord-messages{scroll-behavior:smooth}
 @media(max-width:760px){.party-discord-shell{grid-template-columns:1fr;min-height:0}.party-discord-nav{padding:10px;gap:4px}.party-discord-server{padding:4px 7px 10px;margin-bottom:3px}.party-nav-caption,.party-nav-note{display:none}.party-discord-navitem{display:inline-flex;width:auto;padding:9px 10px;vertical-align:middle;margin:2px}.party-discord-nav{display:block}.party-discord-content{padding:9px}.party-discord-view{padding:12px}.party-discord-view>.discord-channel-head{margin:-12px -12px 0;padding:8px 12px}.party-discord-view>#partyChatForm{margin:0 -12px -12px;flex-wrap:wrap}.party-discord-view>#partyChatForm textarea{width:100%;flex-basis:100%}.party-discord-view>#partyChatMessages{min-height:240px;max-height:55vh}.party-space-head{flex-wrap:wrap}.party-discord-view .request-card{flex-wrap:wrap}}
+
+/* Refinamento do espaço partidário: hierarquia visual e suporte completo aos temas. */
+.party-discord-shell{background:var(--paper);border-color:var(--line);grid-template-columns:220px minmax(0,1fr)}
+.party-discord-nav{background:var(--navy);color:#dce5f0}
+.party-discord-content{background:var(--paper)}
+.party-discord-view{background:var(--surface,var(--paper));border-color:var(--line);color:var(--ink)}
+.party-discord-view h2,.party-discord-view h3,.party-discord-view h4,.party-discord-view strong{color:var(--ink)}
+.party-discord-view p,.party-discord-view small,.party-discord-view label{color:var(--muted)}
+.party-discord-view input:not([type=checkbox]):not([type=radio]),.party-discord-view select,.party-discord-view textarea{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+.party-discord-view button{max-width:100%}
+.party-discord-view .request-card,.party-discord-view .panel,.party-discord-view .election-card,.party-discord-view .comment{background:var(--paper);border-color:var(--line);color:var(--ink)}
+.party-discord-view .discord-channel-head{background:transparent;color:var(--ink);border-color:var(--line)}
+.party-discord-view>#partyChatMessages{background:var(--paper);color:var(--ink)}
+.party-discord-view>#partyChatForm{background:var(--paper);border-color:var(--line)}
+.party-discord-view .discord-compose textarea{background:var(--paper);color:var(--ink);border-color:var(--line)}
+.party-discord-view .party-tools-grid{gap:12px}
+.party-discord-view>.panel,.party-discord-view>.request-card{padding:14px}
+.party-discord-view>h3{margin-top:26px}
+.party-discord-navitem{font-family:inherit;font-size:12px}
+.party-discord-navitem:focus-visible{outline:2px solid #8db9ed;outline-offset:2px}
+html[data-theme=dark] .party-discord-shell{background:#111a27;border-color:#303d50}
+html[data-theme=dark] .party-discord-nav{background:#111a27;color:#dce5f0;border-right:1px solid #303d50}
+html[data-theme=dark] .party-discord-content{background:#141d2a}
+html[data-theme=dark] .party-discord-view{background:#1b2533;border-color:#303d50;color:#dce5f0;box-shadow:0 2px 10px #0002}
+html[data-theme=dark] .party-discord-view h2,html[data-theme=dark] .party-discord-view h3,html[data-theme=dark] .party-discord-view h4,html[data-theme=dark] .party-discord-view strong{color:#dce5f0}
+html[data-theme=dark] .party-discord-view p,html[data-theme=dark] .party-discord-view small,html[data-theme=dark] .party-discord-view label{color:#aebbd0}
+html[data-theme=dark] .party-discord-view input:not([type=checkbox]):not([type=radio]),html[data-theme=dark] .party-discord-view select,html[data-theme=dark] .party-discord-view textarea{background:#111a27!important;color:#e0e8f3!important;border-color:#35445a!important}
+html[data-theme=dark] .party-discord-view .request-card,html[data-theme=dark] .party-discord-view .panel,html[data-theme=dark] .party-discord-view .election-card,html[data-theme=dark] .party-discord-view .comment{background:#172231!important;border-color:#35445a!important;color:#dce5f0}
+html[data-theme=dark] .party-discord-view .discord-channel-head{background:transparent;color:#e0e8f3;border-color:#35445a}
+html[data-theme=dark] .party-discord-view>#partyChatMessages{background:#111a27;color:#dce5f0}
+html[data-theme=dark] .party-discord-view>#partyChatForm{background:#172231;border-color:#35445a}
+html[data-theme=dark] .party-discord-view .discord-compose textarea{background:#111a27;color:#e0e8f3;border-color:#35445a}
+html[data-theme=dark] .party-discord-view .empty-state{background:#172231;border-color:#35445a;color:#aebbd0}
+html[data-theme=dark] .party-discord-view .btn-outline{background:#172231;color:#c6d5e8;border-color:#35445a}
+@media(max-width:760px){.party-discord-shell{grid-template-columns:minmax(0,1fr)}.party-discord-nav{border-right:0;border-bottom:1px solid var(--line)}html[data-theme=dark] .party-discord-nav{border-bottom-color:#303d50}}
 </style><style>
 .legal-notice-overlay{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(10,22,38,.72);backdrop-filter:blur(5px)}
 .legal-notice-overlay.show{display:flex}.legal-notice-card{width:min(680px,100%);max-height:min(88vh,820px);overflow:auto;background:#fff;border:1px solid #dce4ed;border-radius:17px;box-shadow:0 28px 90px #07142670}
