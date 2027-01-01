@@ -1,3 +1,4 @@
+-- Migração de esquema para a nova função de expulsão democrática de membros.
 -- Votações internas para solicitar a expulsão de filiados.
 CREATE TABLE IF NOT EXISTS party_expulsion_decisions (
  id TEXT PRIMARY KEY, party_id TEXT NOT NULL, target_user_id TEXT NOT NULL, reason TEXT NOT NULL, created_by TEXT NOT NULL,
