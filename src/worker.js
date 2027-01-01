@@ -73,9 +73,13 @@ async function makeSession(user,env){
  return payload+'.'+await sign(payload,env.SESSION_SECRET);
 }
 let mandateRoleSchemaPromise=null;
+const mandateRoleSyncCache=new Map();
 async function syncMandateStaffRoles(env,userId=null){
  // O esquema é estável durante a vida do Worker; evita repetir PRAGMA/sqlite_master em cada requisição.
+ // A reconciliação por usuário é repetida no máximo a cada 30 segundos por instância do Worker.
  if(userId){
+  const lastSync=mandateRoleSyncCache.get(userId)||0;
+  if(Date.now()-lastSync<30000)return;
   if(!mandateRoleSchemaPromise)mandateRoleSchemaPromise=Promise.all([
    tableExists(env,'profile_role_history'),
    columnExists(env,'profile_role_history','mandate_start_at'),
@@ -95,6 +99,10 @@ async function syncMandateStaffRoles(env,userId=null){
  await env.DB.prepare("UPDATE profile_role_history SET ended_at=mandate_end_at,end_reason='Fim do mandato' WHERE source='election' AND COALESCE(is_vice,0)=0 AND role_type IN ('administrator','moderator') AND ended_at IS NULL AND mandate_end_at IS NOT NULL AND julianday(mandate_end_at)<=julianday('now')"+historyScope).bind(...binds).run();
  await env.DB.prepare("UPDATE users SET role=CASE WHEN EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type='administrator' AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) THEN 'admin' ELSE 'moderator' END,is_admin=CASE WHEN EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type='administrator' AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) THEN 1 ELSE 0 END WHERE role IN ('member','admin','moderator') AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='staff' AND h.ended_at IS NULL) AND EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator') AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now')))"+userScope).bind(...binds).run();
  await env.DB.prepare("UPDATE users SET role='member',is_admin=0 WHERE role IN ('admin','moderator') AND NOT EXISTS(SELECT 1 FROM test_profile_accounts t WHERE t.user_id=users.id) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='staff' AND h.ended_at IS NULL) AND NOT EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator') AND h.ended_at IS NULL AND (h.mandate_start_at IS NULL OR julianday(h.mandate_start_at)<=julianday('now')) AND (h.mandate_end_at IS NULL OR julianday(h.mandate_end_at)>julianday('now'))) AND EXISTS(SELECT 1 FROM profile_role_history h WHERE h.user_id=users.id AND h.source='election' AND COALESCE(h.is_vice,0)=0 AND h.role_type IN ('administrator','moderator'))"+userScope).bind(...binds).run();
+ if(userId){
+  if(mandateRoleSyncCache.size>2000)mandateRoleSyncCache.clear();
+  mandateRoleSyncCache.set(userId,Date.now());
+ }
 }
 async function currentUser(req,env){
  const testToken=req.headers.get('x-test-profile-session');
