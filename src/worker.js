@@ -1,7 +1,9 @@
 // Publicação após aplicação da migração 0037.
 const IDEOLOGY_SCORES={"Comunismo marxista-leninista":-3,"Marxismo-leninismo":-3,"Trotskismo":-3,"Maoismo":-3,"Comunismo libertário":-3,"Anarquismo comunista":-3,"Socialismo revolucionário":-3,"Esquerda radical":-3,"Socialismo democrático":-2,"Socialismo libertário":-2,"Socialismo de mercado":-2,"Marxismo democrático":-2,"Ecossocialismo":-2,"Anarco-sindicalismo":-2,"Sindicalismo revolucionário":-2,"Progressismo socialista":-2,"Social-democracia":-1,"Trabalhismo":-1,"Progressismo":-1,"Social-liberalismo":-1,"Liberalismo social":-1,"Desenvolvimentismo de esquerda":-1,"Reformismo social":-1,"Feminismo socialista":-1,"Centrismo":0,"Comunitarismo":0,"Humanismo político":0,"Republicanismo cívico":0,"Democracia cristã centrista":0,"Liberalismo moderado":0,"Desenvolvimentismo":0,"Ecletismo político":0,"Liberalismo clássico":1,"Democracia cristã conservadora":1,"Conservadorismo liberal":1,"Conservadorismo moderado":1,"Ordoliberalismo":1,"Federalismo conservador":1,"Conservadorismo":2,"Libertarianismo de direita":2,"Liberalismo econômico":2,"Nacional-conservadorismo":2,"Agrarismo conservador":2,"Monarquismo conservador":2,"Fascismo":3,"Neofascismo":3,"Integralismo":3,"Nacionalismo autoritário":3,"Ultranacionalismo":3,"Monarquismo absolutista":3,"Esquerda":-2,"Centro-esquerda":-1,"Centro":0,"Centro-direita":1,"Direita":2,"Outro / Não classificado":null};
 function partySpectrumSummary(ideologies,override=null){
- const scores=ideologies.map(x=>Object.prototype.hasOwnProperty.call(IDEOLOGY_SCORES,x)?IDEOLOGY_SCORES[x]:null).filter(x=>Number.isInteger(x));
+ // Apenas ideologias efetivamente informadas participam da média. Valores vazios,
+ // nulos ou desconhecidos nunca são convertidos em Centro.
+ const scores=ideologies.map(x=>typeof x==='string'&&x.trim()?IDEOLOGY_SCORES[x.trim()]:null).filter(x=>Number.isInteger(x));
  if(!scores.length)return override||'Não informado';
  const counts=new Map();for(const x of scores)counts.set(x,(counts.get(x)||0)+1);
  const min=Math.min(...scores),max=Math.max(...scores),mean=scores.reduce((a,b)=>a+b,0)/scores.length;
@@ -9,10 +11,8 @@ function partySpectrumSummary(ideologies,override=null){
  const labels=['Extrema-esquerda','Esquerda','Centro-esquerda','Centro','Centro-direita','Direita','Extrema-direita'];
  const nearest=Math.max(-3,Math.min(3,Math.round(mean)));
  if(Math.abs(mean-nearest)<0.000001)return labels[nearest+3];
- const low=Math.floor(mean),high=Math.ceil(mean),a=labels[Math.max(-3,Math.min(3,low))+3],b=labels[Math.max(-3,Math.min(3,high))+3];
- if(low<0&&high===0)return 'Centro a '+a.toLowerCase();
- if(low===0&&high>0)return 'Centro a '+b.toLowerCase();
- return a+' a '+b.toLowerCase();
+ const low=Math.floor(mean),high=Math.ceil(mean);
+ return labels[Math.max(-3,Math.min(3,low))+3]+' a '+labels[Math.max(-3,Math.min(3,high))+3].toLowerCase();
 }
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const UFS = new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
@@ -66,7 +66,7 @@ async function finalizeExpiredPartyVotes(env, partyId=null){
 
 
 async function auditPartyProfileChanges(env,actor,partyId,before,after,source='profile_update'){
- const fields={name:'Nome',acronym:'Sigla',official_number:'Número eleitoral',description:'Descrição',logo_url:'Logotipo',color_hex:'Cor institucional'};const changes={};
+ const fields={name:'Nome',acronym:'Sigla',official_number:'Número eleitoral',description:'Descrição',logo_url:'Logotipo',color_hex:'Cor institucional',spectrum_override:'Espectro definido pelo proprietário'};const changes={};
  for(const [key,label] of Object.entries(fields)){const oldValue=before?.[key]??null,newValue=after?.[key]??null;if(String(oldValue??'')!==String(newValue??''))changes[key]={label,old:oldValue,new:newValue};}
  if(!Object.keys(changes).length)return false;await audit(env,actor,source,'party',partyId,{changes,source:'party_profile'});return true;
 }
@@ -1058,7 +1058,7 @@ async function route(req,env){
   if(!validPartyLogo(logo))return err('Use um link HTTPS ou uma imagem WebP importada (máximo 90 KB).');
   if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
   const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(partyProfile[1],acronym,number,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
-  if(!['','Extrema-esquerda','Esquerda','Centro-esquerda','Centro','Centro-direita','Direita','Extrema-direita','Centro a centro-esquerda','Centro a centro-direita','Terceira posição/inconsistente','Outro / Não classificado'].includes(spectrum))return err('Espectro político inválido.');const before=await env.DB.prepare("SELECT name,acronym,official_number,description,logo_url,color_hex,spectrum_override FROM parties WHERE id=? AND status='active'").bind(partyProfile[1]).first();if(!before)return err('Partido não encontrado ou inativo.',404);const after={name,acronym,official_number:number||null,description,logo_url:logo||null,color_hex:color||null,spectrum_override:spectrum||null};
+  if(!['','Extrema-esquerda','Esquerda','Centro-esquerda','Centro','Centro-direita','Direita','Extrema-direita','Extrema-esquerda a esquerda','Esquerda a centro-esquerda','Centro-esquerda a centro','Centro a centro-direita','Centro-direita a direita','Direita a extrema-direita','Centro a centro-esquerda','Centro a centro-direita','Terceira posição/inconsistente','Outro / Não classificado'].includes(spectrum))return err('Espectro político inválido.');const before=await env.DB.prepare("SELECT name,acronym,official_number,description,logo_url,color_hex,spectrum_override FROM parties WHERE id=? AND status='active'").bind(partyProfile[1]).first();if(!before)return err('Partido não encontrado ou inativo.',404);const after={name,acronym,official_number:number||null,description,logo_url:logo||null,color_hex:color||null,spectrum_override:spectrum||null};
   const r=await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=?,spectrum_override=? WHERE id=? AND status='active'").bind(name,acronym,number,description,logo||null,color||null,after.spectrum_override,partyProfile[1]).run();if(!r.meta?.changes)return err('Partido não encontrado ou inativo.',404);
   await auditPartyProfileChanges(env,user.id,partyProfile[1],before,after,'party_profile_admin_updated');return json({ok:true});
  }
