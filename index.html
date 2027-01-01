@@ -1389,4 +1389,46 @@ document.addEventListener('click',async ev=>{
  if(ev.target.closest('#themeBtn')){const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'';try{localStorage.setItem('cp_theme',dark?'dark':'light')}catch{}}
 });
 </script>
+<script>
+/* Ajusta logos com transparência pelo conteúdo visível, não pelo canvas original. */
+(()=> {
+ const selector='.party-mark img,.party-library-card .library-head img,.candidate-party img,.vote-choice-avatar img,.sim-choice-avatar img';
+ const processed=new WeakSet();
+ function cropLogo(img){
+  if(!img||processed.has(img)||img.dataset.alphaCropDone==='1')return;
+  processed.add(img);
+  const source=img.currentSrc||img.src;
+  if(!source)return;
+  const probe=new Image();
+  if(!/^(data:|blob:)/i.test(source)){
+   try{if(new URL(source,location.href).origin!==location.origin)probe.crossOrigin='anonymous';}catch{}
+  }
+  probe.onload=()=>{
+   try{
+    const maxScan=512,scale=Math.min(1,maxScan/Math.max(probe.naturalWidth,probe.naturalHeight));
+    const sw=Math.max(1,Math.round(probe.naturalWidth*scale)),sh=Math.max(1,Math.round(probe.naturalHeight*scale));
+    const scan=document.createElement('canvas');scan.width=sw;scan.height=sh;
+    const ctx=scan.getContext('2d',{willReadFrequently:true});ctx.drawImage(probe,0,0,sw,sh);
+    const pixels=ctx.getImageData(0,0,sw,sh).data;
+    let minX=sw,minY=sh,maxX=-1,maxY=-1;
+    for(let y=0;y<sh;y++)for(let x=0;x<sw;x++)if(pixels[(y*sw+x)*4+3]>12){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
+    if(maxX<minX||maxY<minY){img.dataset.alphaCropDone='1';return;}
+    const fullArea=sw*sh,visibleArea=(maxX-minX+1)*(maxY-minY+1);
+    if(visibleArea/fullArea>.94){img.dataset.alphaCropDone='1';return;}
+    const pad=Math.round(Math.max(maxX-minX+1,maxY-minY+1)*.025);
+    const x=Math.max(0,Math.floor(minX/scale)-pad),y=Math.max(0,Math.floor(minY/scale)-pad);
+    const right=Math.min(probe.naturalWidth,Math.ceil((maxX+1)/scale)+pad),bottom=Math.min(probe.naturalHeight,Math.ceil((maxY+1)/scale)+pad);
+    const out=document.createElement('canvas');out.width=right-x;out.height=bottom-y;
+    out.getContext('2d').drawImage(probe,x,y,out.width,out.height,0,0,out.width,out.height);
+    img.dataset.alphaCropDone='1';img.src=out.toDataURL('image/png');
+   }catch(e){img.dataset.alphaCropDone='1';}
+  };
+  probe.onerror=()=>{img.dataset.alphaCropDone='1';};
+  probe.src=source;
+ }
+ function scan(root){if(root.matches?.(selector))cropLogo(root);root.querySelectorAll?.(selector).forEach(cropLogo);}
+ function start(){scan(document);new MutationObserver(records=>records.forEach(r=>r.addedNodes.forEach(n=>{if(n.nodeType===1)scan(n);}))).observe(document.body,{childList:true,subtree:true});}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
+</script>
 </body></html>
