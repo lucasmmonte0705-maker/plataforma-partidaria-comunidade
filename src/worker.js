@@ -35,6 +35,12 @@ async function finalizeExpiredPartyVotes(env, partyId=null){
  }
 }
 
+
+async function auditPartyProfileChanges(env,actor,partyId,before,after,source='profile_update'){
+ const fields={name:'Nome',acronym:'Sigla',official_number:'Número eleitoral',description:'Descrição',logo_url:'Logotipo',color_hex:'Cor institucional'};const changes={};
+ for(const [key,label] of Object.entries(fields)){const oldValue=before?.[key]??null,newValue=after?.[key]??null;if(String(oldValue??'')!==String(newValue??''))changes[key]={label,old:oldValue,new:newValue};}
+ if(!Object.keys(changes).length)return false;await audit(env,actor,source,'party',partyId,{changes,source:'party_profile'});return true;
+}
 async function audit(env, actor, action, type=null, target=null, details={}) {
  await env.DB.prepare('INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)').bind(id(),actor||null,action,type,target,JSON.stringify(details)).run();
 }
@@ -245,7 +251,7 @@ async function finalizeExpiredPartyDescriptionProposals(env){
   const yes=Number(d.yes_count||0),no=Number(d.no_count||0),outcome=yes>no?'approved':'rejected';
   const changed=await env.DB.prepare("UPDATE party_description_proposals SET status=?,decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(outcome,d.id).run();
   if(!Number(changed.meta?.changes||0))continue;
-  if(outcome==='approved')await env.DB.prepare("UPDATE parties SET description=? WHERE id=? AND status='active'").bind(d.proposed_description,d.party_id).run();
+  if(outcome==='approved'){const before=await env.DB.prepare("SELECT name,acronym,official_number,description,logo_url,color_hex FROM parties WHERE id=? AND status='active'").bind(d.party_id).first();if(before){await env.DB.prepare("UPDATE parties SET description=? WHERE id=? AND status='active'").bind(d.proposed_description,d.party_id).run();await auditPartyProfileChanges(env,d.proposer_user_id,d.party_id,before,{...before,description:d.proposed_description},'party_description_updated');}}
   await env.DB.prepare("INSERT INTO party_messages(id,party_id,user_id,content,message_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(id(),d.party_id,d.proposer_user_id,'A votação da proposta de descrição terminou: '+(outcome==='approved'?'descrição aprovada e atualizada':'proposta rejeitada')+'.','system',JSON.stringify({event:'party_description_proposal_finished',proposalId:d.id,outcome,yesCount:yes,noCount:no})).run();
   await audit(env,d.proposer_user_id,'party_description_proposal_'+outcome,'party',d.party_id,{proposalId:d.id,yesCount:yes,noCount:no});
  }
@@ -261,7 +267,7 @@ async function finalizeExpiredPartyProfileProposals(env){
    if(outcome==='approved'&&await env.DB.prepare("SELECT 1 FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(d.party_id,acronym,number,number).first())outcome='rejected';
   }
   const changed=await env.DB.prepare("UPDATE party_profile_proposals SET status=?,decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(outcome,d.id).run();if(!Number(changed.meta?.changes||0))continue;
-  if(outcome==='approved')await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=? WHERE id=? AND status='active'").bind(String(data.name).trim().slice(0,100),String(data.acronym).trim().toUpperCase().slice(0,12),String(data.official_number||'')||null,String(data.description||'').slice(0,4000),data.logo_url||null,data.color_hex||null,d.party_id).run();
+  if(outcome==='approved'){const before=await env.DB.prepare("SELECT name,acronym,official_number,description,logo_url,color_hex FROM parties WHERE id=? AND status='active'").bind(d.party_id).first();const after={name:String(data.name).trim().slice(0,100),acronym:String(data.acronym).trim().toUpperCase().slice(0,12),official_number:String(data.official_number||'')||null,description:String(data.description||'').slice(0,4000),logo_url:data.logo_url||null,color_hex:data.color_hex||null};if(before){await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=? WHERE id=? AND status='active'").bind(after.name,after.acronym,after.official_number,after.description,after.logo_url,after.color_hex,d.party_id).run();await auditPartyProfileChanges(env,d.proposer_user_id,d.party_id,before,after,'party_profile_proposal_approved');}}
   await env.DB.prepare("INSERT INTO party_messages(id,party_id,user_id,content,message_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(id(),d.party_id,d.proposer_user_id,'A votação da proposta de atualização dos dados do partido terminou: '+(outcome==='approved'?'alterações aprovadas e aplicadas':'proposta rejeitada')+'.','system',JSON.stringify({event:'party_profile_proposal_finished',proposalId:d.id,outcome,yesCount:yes,noCount:no})).run();
   await audit(env,d.proposer_user_id,'party_profile_proposal_'+outcome,'party',d.party_id,{proposalId:d.id,yesCount:yes,noCount:no});
  }
@@ -564,7 +570,7 @@ async function route(req,env){
   const [members,history,events]=await Promise.all([
    env.DB.prepare("SELECT u.id,u.display_name,m.role,m.decided_at FROM party_memberships m JOIN users u ON u.id=m.user_id WHERE m.party_id=? AND m.status='active' ORDER BY CASE m.role WHEN 'president' THEN 0 ELSE 1 END,u.display_name LIMIT 150").bind(party.id).all(),
    env.DB.prepare("SELECT u.display_name,h.joined_at,h.left_at FROM membership_history h JOIN users u ON u.id=h.user_id WHERE h.party_id=? ORDER BY h.joined_at DESC LIMIT 200").bind(party.id).all(),
-   env.DB.prepare("SELECT a.action,a.created_at,u.display_name AS actor_name FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id WHERE a.target_type='party' AND a.target_id=? AND a.action LIKE 'party_%' ORDER BY a.created_at DESC LIMIT 100").bind(party.id).all()
+   env.DB.prepare("SELECT a.action,a.created_at,a.details_json,u.display_name AS actor_name FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id WHERE a.target_type='party' AND a.target_id=? AND a.action LIKE 'party_%' ORDER BY a.created_at DESC LIMIT 200").bind(party.id).all()
   ]);
   return json({party,members:members.results,history:history.results,events:events.results});
  }
@@ -982,8 +988,9 @@ async function route(req,env){
   if(!validPartyLogo(logo))return err('Use um link HTTPS ou uma imagem WebP importada (máximo 90 KB).');
   if(color&&!/^#[0-9a-fA-F]{6}$/.test(color))return err('Informe uma cor hexadecimal válida.');
   const duplicate=await env.DB.prepare("SELECT acronym FROM parties WHERE status='active' AND id<>? AND (upper(acronym)=? OR (?<>'' AND official_number=?)) LIMIT 1").bind(partyProfile[1],acronym,number,number).first();if(duplicate)return err('A sigla ou o número informado já está em uso.',409);
+  const before=await env.DB.prepare("SELECT name,acronym,official_number,description,logo_url,color_hex FROM parties WHERE id=? AND status='active'").bind(partyProfile[1]).first();if(!before)return err('Partido não encontrado ou inativo.',404);const after={name,acronym,official_number:number||null,description,logo_url:logo||null,color_hex:color||null};
   const r=await env.DB.prepare("UPDATE parties SET name=?,acronym=?,official_number=?,description=?,logo_url=?,color_hex=? WHERE id=? AND status='active'").bind(name,acronym,number,description,logo||null,color||null,partyProfile[1]).run();if(!r.meta?.changes)return err('Partido não encontrado ou inativo.',404);
-  await audit(env,user.id,'party_profile_admin_updated','party',partyProfile[1]);return json({ok:true});
+  await auditPartyProfileChanges(env,user.id,partyProfile[1],before,after,'party_profile_admin_updated');return json({ok:true});
  }
  const ownerPartyProfileProposals=path.match(/^\/api\/owner\/party-profile-proposals(?:\/([^/]+)\/review)?$/);
  if(ownerPartyProfileProposals&&(method==='GET'||method==='POST')){
