@@ -122,8 +122,8 @@ async function seedOfficialParties(env, ownerId){
 }
 
 const SWITCH_DAYS = 3;
-// Data em que o usuário poderá entrar em um partido diferente do que deixou (null = já pode).
-async function waitUntil(env,userId,partyId=''){const test=await env.DB.prepare('SELECT 1 AS ok FROM test_profile_accounts WHERE user_id=?').bind(userId).first().catch(()=>null);if(test)return null;const account=await env.DB.prepare('SELECT role,is_admin FROM users WHERE id=?').bind(userId).first();if(account?.role==='owner'||account?.role==='admin'||account?.is_admin)return null;const last=await env.DB.prepare('SELECT left_at FROM membership_history WHERE user_id=? AND party_id<>? AND left_at IS NOT NULL ORDER BY left_at DESC LIMIT 1').bind(userId,partyId).first();if(!last)return null;const free=new Date(new Date(last.left_at).getTime()+SWITCH_DAYS*86400000);return free>new Date()?free.toISOString():null;}
+// O prazo de 3 dias começa na entrada no partido, não na saída. Ao sair, só resta cumprir o tempo que faltar.
+async function waitUntil(env,userId,partyId=''){const test=await env.DB.prepare('SELECT 1 AS ok FROM test_profile_accounts WHERE user_id=?').bind(userId).first().catch(()=>null);if(test)return null;const account=await env.DB.prepare('SELECT role,is_admin FROM users WHERE id=?').bind(userId).first();if(account?.role==='owner'||account?.role==='admin'||account?.is_admin)return null;const last=await env.DB.prepare('SELECT joined_at FROM membership_history WHERE user_id=? AND party_id<>? AND left_at IS NOT NULL ORDER BY joined_at DESC LIMIT 1').bind(userId,partyId).first();if(!last)return null;const free=new Date(new Date(last.joined_at).getTime()+SWITCH_DAYS*86400000);return free>new Date()?free.toISOString():null;}
 const waitError = free => err('Você só poderá entrar em outro partido em '+new Date(free).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (horário de Brasília).');
 async function partyHistory(env,userId){const {results}=await env.DB.prepare('SELECT p.acronym,p.name,h.joined_at,h.left_at FROM membership_history h JOIN parties p ON p.id=h.party_id WHERE h.user_id=? ORDER BY h.id DESC').bind(userId).all();return results;}
 
