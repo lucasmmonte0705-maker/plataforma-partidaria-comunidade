@@ -905,7 +905,7 @@ async function route(req,env){
    }
    await env.DB.prepare('UPDATE users SET failed_logins=0,locked_until=0 WHERE id=?').bind(u.id).run();
   }
-  await clearAuthRateLimit(env,accountLimitKey);if(u.role==='owner')await seedOfficialParties(env,u.id);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
+  await clearAuthRateLimit(env,accountLimitKey);const cookie=await makeSession(u,env);return json({user:safeUser(u),needsProfile:u.status==='profile_incomplete'},200,{'set-cookie':`session=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${Number(env.SESSION_DAYS||7)*86400}`});
  }
  const resetPassword=path.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/);if(resetPassword&&method==='POST'){
   const {response,user}=await requireOwner(req,env);if(response)return response;
