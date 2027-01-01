@@ -91,7 +91,7 @@ async function syncMandateStaffRoles(env,userId=null){
   // A maioria dos usuários nunca ocupou cargo administrativo por eleição: nesses casos,
   // não há motivo para executar três UPDATEs de reconciliação em toda chamada autenticada.
   const relevant=await env.DB.prepare("SELECT 1 AS ok FROM profile_role_history WHERE user_id=? AND source='election' AND role_type IN ('administrator','moderator') LIMIT 1").bind(userId).first();
-  if(!relevant)return;
+  if(!relevant){mandateRoleSyncCache.set(userId,Date.now());return;}
  }else if(!await tableExists(env,'profile_role_history')||!await columnExists(env,'profile_role_history','mandate_start_at')||!await columnExists(env,'profile_role_history','is_vice'))return;
  // Nas requisições autenticadas, limita as atualizações ao usuário atual. A chamada sem userId
  // continua disponível para uma reconciliação administrativa completa após operações em lote.
