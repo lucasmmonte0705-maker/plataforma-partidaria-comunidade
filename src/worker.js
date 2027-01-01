@@ -352,6 +352,31 @@ async function partyRanking(env){
  const {results}=await env.DB.prepare("SELECT p.id,p.acronym,p.name,p.logo_url,p.color_hex,(SELECT COUNT(*) FROM party_memberships m WHERE m.party_id=p.id AND m.status='active') AS members,(SELECT COUNT(*) FROM party_election_wins w JOIN elections e ON e.id=w.election_id WHERE w.party_id=p.id AND e.status='closed') AS wins,(SELECT COUNT(*) FROM election_ballot_choices bc JOIN candidacies c ON c.id=bc.candidacy_id JOIN elections e ON e.id=c.election_id WHERE c.party_id=p.id AND e.status='closed' AND e.election_type='general')+(SELECT COUNT(*) FROM election_ballot_party_choices pc JOIN election_ballots b ON b.id=pc.ballot_id JOIN elections e ON e.id=b.election_id WHERE pc.party_id=p.id AND e.status='closed' AND e.election_type='general') AS votes FROM parties p WHERE p.status='active'").all();
  return json({parties:(results||[]).map(p=>({...p,color_hex:p.color_hex||PARTY_COLORS[p.acronym]||null})).filter(p=>p.members||p.wins||p.votes).sort((a,b)=>b.wins-a.wins||b.votes-a.votes||b.members-a.members)});
 }
+async function publicPartyLogo(req,env,partyId){
+ const {results=[]}=await env.DB.prepare("SELECT logo_url FROM parties WHERE id=?").bind(partyId).all();
+ const raw=results[0]?.logo_url;
+ if(!raw)return err('Logo não encontrada.',404);
+ let target;
+ try{target=new URL(raw);}catch{return err('Endereço de logo inválido.',404);}
+ const safeHost=h=>!!h&&!(/^(localhost|.*\.local|.*\.internal)$/i.test(h))&&!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(h)&&!h.includes(':');
+ if(target.protocol!=='https:'||!safeHost(target.hostname))return err('Origem da logo não permitida.',404);
+ let response;
+ for(let i=0;i<4;i++){
+  response=await fetch(target.href,{redirect:'manual',headers:{'Accept':'image/avif,image/webp,image/png,image/jpeg,image/gif'}});
+  if(response.status>=300&&response.status<400){
+   const loc=response.headers.get('location');if(!loc)return err('Redirecionamento de imagem inválido.',502);
+   target=new URL(loc,target);if(target.protocol!=='https:'||!safeHost(target.hostname))return err('Redirecionamento de imagem não permitido.',502);
+   continue;
+  }
+  break;
+ }
+ if(!response?.ok)return err('Não foi possível carregar a logo.',502);
+ const type=(response.headers.get('content-type')||'').split(';')[0].toLowerCase();
+ if(!['image/png','image/jpeg','image/webp','image/gif','image/avif'].includes(type))return err('O endereço não retornou uma imagem compatível.',415);
+ const length=Number(response.headers.get('content-length')||0);if(length>8*1024*1024)return err('A imagem excede o limite de 8 MB.',413);
+ const bytes=await response.arrayBuffer();if(bytes.byteLength>8*1024*1024)return err('A imagem excede o limite de 8 MB.',413);
+ return new Response(bytes,{headers:{'content-type':type,'cache-control':'public, max-age=3600','x-content-type-options':'nosniff'}});
+}
 async function route(req,env){
  const url=new URL(req.url), path=url.pathname, method=req.method;
  // Protege operações que alteram dados contra requisições de outros sites.
@@ -360,6 +385,8 @@ async function route(req,env){
   const fetchSite=req.headers.get('sec-fetch-site');
   if((origin&&origin!==url.origin)||fetchSite==='cross-site'||(!origin&&fetchSite!=='same-origin'))return err('Origem da requisição não permitida.',403);
  }
+ const partyLogo=path.match(/^\/api\/public\/party-logo\/([a-f0-9-]+)$/i);
+ if(partyLogo&&['GET','HEAD'].includes(method))return publicPartyLogo(req,env,partyLogo[1]);
  const debate=await debateRoute(req,env,path,method);if(debate)return debate;
  if(path==='/api/public/party-ranking'&&method==='GET')return partyRanking(env);
  if(path==='/api/system/messages'&&method==='GET'){
