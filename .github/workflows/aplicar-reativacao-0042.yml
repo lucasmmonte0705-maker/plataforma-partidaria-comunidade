@@ -1,0 +1,44 @@
+name: Aplicar reativação de partidos (0042)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/aplicar-reativacao-0042.yml'
+      - 'migrations/0042_party_reactivation.sql'
+  workflow_dispatch:
+    inputs:
+      confirmacao:
+        description: Digite exatamente APLICAR-0042 para confirmar
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: comunidade-reativacao-partidos-0042
+  cancel-in-progress: false
+jobs:
+  aplicar:
+    if: ${{ github.event_name == 'push' || inputs.confirmacao == 'APLICAR-0042' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v5
+      - name: Preparar Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Conferir credenciais do Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Configure CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID no GitHub."
+            exit 1
+          fi
+      - name: Aplicar migração 0042 — reativação de partidos
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 d1 execute comunidade-db --remote --file=./migrations/0042_party_reactivation.sql --config=./wrangler.toml
