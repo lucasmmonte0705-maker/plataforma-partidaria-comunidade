@@ -697,7 +697,7 @@ html[data-theme=dark]{color-scheme:dark;--ink:#e6ecf5;--muted:#9aa8bc;--line:#2b
 <section class="content" id="page-inicio"><div class="welcome"><div><div class="eyebrow light">ORGANIZAÇÃO • PARTICIPAÇÃO • COMUNIDADE</div><h1>Um espaço para<br><em>organizar ideias.</em></h1><p>Partidos, filiações, lideranças e eleições comunitárias em um só lugar.</p><button class="btn btn-light" id="welcomeLogin">Acessar plataforma <span>→</span></button></div><div class="welcome-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orb-core">C</div><span class="float-tag tag-a">PARTIDOS</span><span class="float-tag tag-b">ELEIÇÕES</span><span class="float-tag tag-c">COMUNIDADE</span></div></div><div class="section-head"><div><div class="eyebrow">ACOMPANHAMENTO</div><h2>Visão da comunidade</h2></div><span class="muted">Dados atualizados pelo servidor</span></div><div class="stat-grid"><article class="stat-card"><span>Partidos ativos</span><strong id="statParties">—</strong><small>Organizações cadastradas</small></article><article class="stat-card"><span>Eleições publicadas</span><strong id="statElections">—</strong><small>Processos comunitários</small></article><article class="stat-card"><span>Minha situação</span><strong class="stat-word" id="statStatus">Visitante</strong><small>Estado do seu cadastro</small></article><article class="stat-card"><span>Eleitores aprovados</span><strong id="statUsers">—</strong><small>Perfis autorizados</small></article></div><div class="section-head"><div><div class="eyebrow">EM DESTAQUE</div><h2>Eleições na página inicial</h2><p class="muted">Processos eleitorais destacados pela administração.</p></div></div><div id="homeElectionList" class="card-grid"><div class="empty-state">Carregando eleições em destaque…</div></div><div class="info-grid"><article class="panel"><div class="panel-icon">♧</div><h3>Partidos e liderança</h3><p>Conheça os partidos, entre diretamente na organização que escolher e acompanhe suas estruturas internas. A presidência partidária é o principal cargo da plataforma.</p><button class="text-btn" data-goto="partidos">Explorar partidos →</button></article><article class="panel"><div class="panel-icon">▣</div><h3>Eleições comunitárias</h3><p>Disputas internas e gerais, com calendário, prazo de candidatura e regras configuradas para cada votação.</p><button class="text-btn" data-goto="eleicoes">Ver eleições →</button></article><article class="panel"><div class="panel-icon">✓</div><h3>Cadastro moderado</h3><p>Todos os perfis passam por análise administrativa e verificação manual antes de participar.</p><button class="text-btn" data-goto="perfil">Ver meu perfil →</button></article></div></section>
 <section class="content hidden" id="page-perfis"><div class="section-head"><div><div class="eyebrow">PARTICIPANTES</div><h2>Perfis públicos</h2><p class="muted">Consulte os participantes aprovados, seus partidos e atividades públicas.</p></div></div><section class="panel"><input id="publicProfileSearch" class="search-users" placeholder="Buscar por nome ou UF…" autocomplete="off"><div id="publicProfileList" class="card-grid" style="margin-top:14px"><div class="empty-state">Carregando perfis…</div></div></section></section>
 <section class="content hidden" id="page-atividades"><div class="section-head"><div><div class="eyebrow">TRANSPARÊNCIA</div><h2>Atividades partidárias</h2><p class="muted">Acompanhe criações, mudanças, fusões, incorporações e dissoluções registradas na plataforma.</p></div><button class="btn btn-outline btn-small" id="refreshPartyActivity">Atualizar</button></div><div id="partyActivityList" class="feed-list"><div class="empty-state">Carregando atividades…</div></div></section>
-<section class="content hidden" id="page-partidos"><div class="section-head"><div><div class="eyebrow">ORGANIZAÇÃO</div><h2>Partidos</h2><p class="muted">Conheça os partidos e entre diretamente na organização que escolher. É necessário ter o perfil aprovado.</p></div><div class="row-actions"><button class="btn btn-primary admin-only hidden" id="createPartyBtn">＋ Criar partido</button><button class="btn btn-outline admin-only hidden" id="adminMergePartiesBtn">Fundir partidos</button></div></div><div class="party-search"><input type="search" id="partySearch" placeholder="Buscar partido por nome, sigla ou número…" aria-label="Buscar partido"><p class="muted" id="partySearchEmpty" hidden>Nenhum partido encontrado.</p></div><div id="partyList" class="card-grid"><div class="empty-state">Carregando catálogo de partidos…</div></div><section class="panel party-ranking" id="partyRanking" hidden></section><section class="panel"><div class="section-head"><div><h3>Biblioteca de partidos</h3><p class="muted">Fundação, dissolução e vitórias eleitorais.</p></div><button class="btn btn-outline btn-small" id="loadPartyLibrary">Abrir biblioteca</button></div><div id="partyLibrary" class="stack hidden"></div></section></section>
+<section class="content hidden" id="page-partidos"><div class="section-head"><div><div class="eyebrow">ORGANIZAÇÃO</div><h2>Partidos</h2><p class="muted">Conheça os partidos e entre diretamente na organização que escolher. É necessário ter o perfil aprovado.</p></div><div class="row-actions"><button class="btn btn-primary admin-only hidden" id="createPartyBtn">＋ Criar partido</button><button class="btn btn-outline admin-only hidden" id="adminMergePartiesBtn">Fundir partidos</button></div></div><div class="party-search"><input type="search" id="partySearch" placeholder="Buscar partido…" aria-label="Buscar partido"><p class="muted" id="partySearchEmpty" hidden>Nenhum partido encontrado.</p></div><div id="partyList" class="card-grid"><div class="empty-state">Carregando catálogo de partidos…</div></div><section class="panel party-ranking" id="partyRanking" hidden></section><section class="panel"><div class="section-head"><div><h3>Biblioteca de partidos</h3><p class="muted">Fundação, dissolução e vitórias eleitorais.</p></div><button class="btn btn-outline btn-small" id="loadPartyLibrary">Abrir biblioteca</button></div><div id="partyLibrary" class="stack hidden"></div></section></section>
 <section class="content hidden" id="page-espaco-partido"><div class="section-head"><div><div class="eyebrow">ÁREA PRIVADA</div><h2>Espaço do partido</h2><p class="muted">Chat, decisões e eleições internas do seu partido.</p></div></div><section id="partyWorkspace" class="party-workspace" aria-live="polite"><div class="empty-state">Entre e tenha uma filiação ativa para acessar o espaço privado.</div></section></section>
 <section class="content hidden" id="page-eleicoes"><div class="section-head"><div><div class="eyebrow">PARTICIPAÇÃO</div><h2>Eleições</h2><p class="muted">Eleições gerais e propostas da comunidade. As eleições internas ficam no espaço privado de cada partido.</p></div><button class="btn btn-primary hidden" id="createElectionBtn">＋ Nova eleição</button></div><div id="electionList" class="card-grid"><div class="empty-state">As eleições publicadas aparecerão aqui.</div></div></section>
 <section class="content hidden" id="page-historico"><div class="section-head"><div><div class="eyebrow">TRANSPARÊNCIA</div><h2>Histórico eleitoral</h2><p class="muted">Consulte eleições encerradas e resultados publicados. Não é necessário entrar.</p></div></div><div id="historyList" class="card-grid"><div class="empty-state">Carregando histórico…</div></div></section>
@@ -1524,6 +1524,81 @@ function profileSummary(u){const parts=[],n=Number(u.election_count||0);if(u.ide
  /* no celular, mantém à vista o item aberto do menu */
  const nav=document.getElementById('nav');
  if(nav)new MutationObserver(()=>{const a=nav.querySelector('.nav-item.active');if(a&&innerWidth<=900){const x=a.offsetLeft-nav.offsetLeft-(nav.clientWidth-a.offsetWidth)/2;nav.scrollTo({left:x})}}).observe(nav,{subtree:true,attributes:true,attributeFilter:['class']});
+})();
+</script>
+
+<style id="celular-2027">
+.tabbar,.more-sheet{display:none}
+.legal-notice-actions{position:sticky;bottom:0;background:#fff;border-top:1px solid #e5e9ef}
+html[data-theme=dark] .legal-notice-actions{background:#1c1c1c}
+@media(max-width:900px){
+ .sidebar{display:none!important}
+ .main{margin-left:0!important}
+ .topbar{position:sticky!important;top:0;min-height:58px;padding:8px 14px!important}
+ .topbar .eyebrow,#accountStatus{display:none}
+ .top-title{font-size:18px}
+ .content{padding:18px 14px calc(96px + env(safe-area-inset-bottom))!important}
+ /* leitura e toque */
+ .content p,.modal-body p,dialog p{font-size:14.5px;line-height:1.55}
+ .content small,.content .muted,.modal-body small,.modal-body .muted,dialog small,dialog .muted{font-size:13px!important}
+ .content .eyebrow,.content .pill,.modal-body .pill{font-size:11.5px!important}
+ .btn,.text-btn{min-height:44px;font-size:14px!important}
+ .content summary,.modal-body summary{display:list-item;padding:11px 0;font-size:14px}
+ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{font-size:16px!important;min-height:46px}
+ .vote-choice-copy b{font-size:15px}
+ .vote-choice-copy small{font-size:13px!important}
+ .stat-card span,.stat-card small{font-size:12.5px}
+ .party-ranking table{font-size:13px}
+ .welcome h1{font-size:30px}
+ .section-head{gap:10px}
+ /* janelas em tela cheia */
+ dialog#modal,dialog#loginDialog,dialog#voteInfo{width:100vw!important;max-width:100vw!important;height:100dvh!important;max-height:100dvh!important;margin:0!important;border:0!important;border-radius:0!important;overflow:auto;box-sizing:border-box}
+ #modal .modal-body{max-height:calc(100dvh - 82px)!important;padding:18px 16px 32px!important}
+ #modal .modal-body .modal-body{padding:0!important;max-height:none!important}
+ #modal .modal-head{padding:14px 16px!important}
+ .modal-head button{min-width:44px;min-height:44px}
+ .modal-actions{bottom:-32px}
+ .legal-notice-body{font-size:14.5px;line-height:1.6;padding:16px 18px 4px}
+ .legal-notice-head{padding:18px 18px 12px}
+ .legal-notice-actions{padding:12px 18px 16px}
+ .legal-notice-actions .btn{width:100%}
+ /* barra de baixo */
+ .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;background:#10243b;padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px #0003}
+ .tabbar button,.more-sheet button{position:relative;border:0;background:transparent;color:#b4c2d2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;font:600 11.5px Arial;border-radius:12px;cursor:pointer}
+ .tabbar button i,.more-sheet button i{font-style:normal;font-size:20px;line-height:1}
+ .tabbar button.active,.more-sheet button.active{background:#294d70;color:#fff}
+ .tabbar b,.more-sheet b{position:absolute;top:3px;left:calc(50% + 7px);min-width:17px;height:17px;border-radius:9px;background:#d93636;color:#fff;font:700 10px/17px Arial}
+ .tabbar b[hidden],.more-sheet b[hidden]{display:none}
+ .more-sheet:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:#07142699}
+ .more-sheet>div{position:absolute;left:0;right:0;bottom:calc(66px + env(safe-area-inset-bottom));background:#10243b;border-radius:20px 20px 0 0;padding:16px 10px 12px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:70dvh;overflow:auto}
+ .more-sheet button{min-height:72px;background:#ffffff0d;text-align:center;font-size:12.5px;padding:6px 4px}
+}
+</style>
+<script>
+(()=>{
+ const nav=document.getElementById('nav');if(!nav)return;
+ const bar=document.createElement('nav');bar.className='tabbar';bar.setAttribute('aria-label','Navegação');
+ const sheet=document.createElement('div');sheet.className='more-sheet';sheet.hidden=true;sheet.innerHTML='<div></div>';
+ document.body.append(sheet,bar);
+ const original=page=>nav.querySelector('.nav-item[data-page="'+page+'"]');
+ const usable=b=>b&&!b.classList.contains('hidden');
+ const count=b=>{const x=b.querySelector('.notification-badge');return x&&!x.hidden?Number.parseInt(x.textContent,10)||0:0};
+ const names={'espaco-partido':'Meu partido',historico:'Histórico',oficiais:'Avisos',perfis:'Pessoas',comunidade:'Publicações',perfil:'Meu perfil',admin:'Administração'};
+ function tab(icon,label,active,badge,run){const b=document.createElement('button');b.type='button';if(active)b.className='active';b.innerHTML='<i></i><span></span><b hidden></b>';b.querySelector('i').textContent=icon;b.querySelector('span').textContent=label;const n=b.querySelector('b');n.hidden=!badge;n.textContent=badge>99?'99+':badge;b.onclick=run;return b}
+ function go(page){sheet.hidden=true;original(page)?.click();window.scrollTo(0,0);draw()}
+ function draw(){
+  const current=nav.querySelector('.nav-item.active')?.dataset.page||'inicio';
+  const main=['inicio','eleicoes','partidos',usable(original('comunidade'))?'comunidade':'historico'];
+  const icons={inicio:'⌂',eleicoes:'🗳',partidos:'⚑',comunidade:'✦',historico:'◷','espaco-partido':'▣',mensagens:'✉',oficiais:'🔔',perfil:'👤',perfis:'👥',atividades:'☰',admin:'⚙'};
+  const label=b=>names[b.dataset.page]||b.querySelector('span:not(.nav-symbol):not(.notification-badge)')?.textContent||b.dataset.page;
+  const rest=[...nav.querySelectorAll('.nav-item')].filter(b=>usable(b)&&!main.includes(b.dataset.page));
+  bar.replaceChildren(...main.map(p=>tab(icons[p],p==='comunidade'?'Feed':label(original(p)),current===p&&sheet.hidden,count(original(p)),()=>go(p))),
+   tab('☰','Mais',!sheet.hidden||!main.includes(current),rest.reduce((t,b)=>t+count(b),0),()=>{sheet.hidden=!sheet.hidden;draw()}));
+  sheet.firstChild.replaceChildren(...rest.map(b=>tab(icons[b.dataset.page]||'•',label(b),current===b.dataset.page,count(b),()=>go(b.dataset.page))));
+ }
+ sheet.onclick=e=>{if(e.target===sheet){sheet.hidden=true;draw()}};
+ new MutationObserver(draw).observe(nav,{subtree:true,attributes:true,childList:true,characterData:true,attributeFilter:['class','hidden']});
+ draw();
 })();
 </script>
 </body></html>
