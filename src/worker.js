@@ -961,10 +961,22 @@ async function route(req,env){
   if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
   const b=await body(req),slot=Number(b.slot);if(!Number.isInteger(slot)||slot<1||slot>3)return err('Aba inválida.');
   await expireStaleTestProfiles(env,user.id);
+  let existing=await env.DB.prepare('SELECT a.user_id,a.username FROM test_profile_accounts a WHERE a.owner_user_id=? AND a.slot=?').bind(user.id,slot).first();
+  let account=existing?await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(existing.user_id).first():null;
+  // Recupera contas de teste excluídas manualmente e libera sessões antigas da mesma aba.
+  if(existing&&account&&account.status!=='approved'){
+   await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE owner_user_id=? AND slot=? AND active=1").bind(now(),user.id,slot).run();
+   await env.DB.prepare("UPDATE users SET display_name=?,status='approved',role='member',is_admin=0,session_version=COALESCE(session_version,0)+1 WHERE id=?").bind(existing.username,existing.user_id).run();
+   account=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(existing.user_id).first();
+  }
+  if(existing&&!account){
+   await env.DB.prepare("UPDATE test_profile_sessions SET active=0,closed_at=? WHERE owner_user_id=? AND slot=? AND active=1").bind(now(),user.id,slot).run();
+   await env.DB.prepare('DELETE FROM test_profile_accounts WHERE owner_user_id=? AND slot=?').bind(user.id,slot).run();
+   existing=null;
+  }
   const sameSlot=await env.DB.prepare("SELECT id FROM test_profile_sessions WHERE owner_user_id=? AND slot=? AND active=1").bind(user.id,slot).first();if(sameSlot)return err('Esta aba já está aberta em outra sessão. Feche-a antes de abrir novamente.',409);
   const active=await env.DB.prepare("SELECT id FROM test_profile_sessions WHERE owner_user_id=? AND active=1").bind(user.id).all();if((active.results||[]).length>=3)return err('Você já está usando as três abas de teste.');
-  const existing=await env.DB.prepare('SELECT a.user_id,a.username FROM test_profile_accounts a WHERE a.owner_user_id=? AND a.slot=?').bind(user.id,slot).first();
-  let account=existing?await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(existing.user_id).first():null;
+
   if(!existing){
    let suffix='';
    if(user.role!=='owner'){
