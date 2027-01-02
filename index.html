@@ -1445,7 +1445,7 @@ document.addEventListener('click',async ev=>{
  const processed=new WeakMap();
  function cropLogo(img){
   if(!img||!img.src)return;
-  const source=img.currentSrc||img.src;
+  const source=img.src;
   if(processed.get(img)===source)return;
   processed.set(img,source);
   const probe=new Image();
@@ -1468,7 +1468,7 @@ document.addEventListener('click',async ev=>{
     const out=document.createElement('canvas');out.width=right-x;out.height=bottom-y;
     out.getContext('2d').drawImage(probe,x,y,out.width,out.height,0,0,out.width,out.height);
     const cropped=out.toDataURL('image/png');
-    if(img.dataset.alphaCroppedSource!==source){img.dataset.alphaCroppedSource=source;img.src=cropped;}
+    if(img.dataset.alphaCroppedSource!==source){img.dataset.alphaCroppedSource=source;processed.set(img,cropped);img.src=cropped;}
    }catch(e){}
   };
   probe.src=source;
