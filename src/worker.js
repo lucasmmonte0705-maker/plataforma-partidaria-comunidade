@@ -946,10 +946,14 @@ async function route(req,env){
   const {response,user}=await requireAdmin(req,env);if(response)return response;
   if(!await tableExists(env,'test_profile_accounts')||!await tableExists(env,'test_profile_sessions'))return err('A atualização 0028 do banco ainda não foi aplicada.',503);
   const b=await body(req),slot=Number(b.slot);if(!Number.isInteger(slot)||slot<1||slot>3)return err('Aba inválida.');
-  const session=await env.DB.prepare("SELECT s.id,s.test_user_id,s.slot FROM test_profile_sessions s INNER JOIN test_profile_accounts a ON a.owner_user_id=s.owner_user_id AND a.slot=s.slot AND a.user_id=s.test_user_id WHERE s.owner_user_id=? AND s.slot=? AND s.active=1 ORDER BY s.created_at DESC LIMIT 1").bind(user.id,slot).first();
+  const session=await env.DB.prepare("SELECT s.id,s.test_user_id,s.slot,a.username FROM test_profile_sessions s INNER JOIN test_profile_accounts a ON a.owner_user_id=s.owner_user_id AND a.slot=s.slot AND a.user_id=s.test_user_id WHERE s.owner_user_id=? AND s.slot=? AND s.active=1 ORDER BY s.created_at DESC LIMIT 1").bind(user.id,slot).first();
   if(!session)return err('Não existe uma sessão ativa para este perfil. Atualize a lista e tente abrir novamente.',404);
-  const account=await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(session.test_user_id).first();
-  if(!account||account.status!=='approved')return err('A conta deste perfil não está ativa.',409);
+  let account=await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(session.test_user_id).first();
+  if(!account)return err('A conta deste perfil não existe mais. Abra o perfil novamente para recriá-lo.',409);
+  if(account.status!=='approved'){
+   await env.DB.prepare("UPDATE users SET display_name=?,status='approved',role='member',is_admin=0,session_version=COALESCE(session_version,0)+1 WHERE id=?").bind(session.username,session.test_user_id).run();
+   account=await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(session.test_user_id).first();
+  }
   const payload=btoa(unescape(encodeURIComponent(JSON.stringify({sub:account.id,owner:user.id,testSession:session.id,ver:Number(account.session_version||0),exp:Date.now()+365*24*60*60*1000})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   const token=payload+'.'+await sign(payload,env.SESSION_SECRET);
   await env.DB.prepare('UPDATE test_profile_sessions SET token_hash=? WHERE id=? AND owner_user_id=? AND active=1').bind(await sha256(token),session.id,user.id).run();
